@@ -49,3 +49,18 @@ Status: CPU preparation only. No timed workload image has been built/deployed or
 GPU-tested yet. The two skipped restore-audit dependency tests are not passes.
 Do not enable unattended paid execution until the model-image/runtime path,
 collector cutoff semantics, control-file sharing and cleanup watchdog are checked.
+
+Follow-up compatibility correction:
+With FLUIDCR_HOLD_ON_COMPLETE=1 the trainer now emits completion and RETURNS to
+the FluidCR launcher. The launcher, not the application, holds the container and
+publishes its successful-exit receipt for TrainingRuntime/TrainingRun. Legacy
+collectors without that setting keep the previous application hold behavior.
+This corrects a concrete completion-path mismatch found during source review.
+CPU tests cover both branches; deployed completion still needs verification.
+
+window_accounting.py accepts externally verified incarnation/Pod-UID-bound
+common-step observations. It excludes post-cutoff samples and uses the latest
+retained common step rather than the pre-failure high-water mark. If recovery is
+active or boundary evidence is missing/stale it returns INCOMPLETE. Failed Runs
+return ERROR_ONLY without throughput. Sampling precision is explicit; this
+module does not authenticate the collector or certify formal eligibility.

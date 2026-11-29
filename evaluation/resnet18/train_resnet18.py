@@ -251,12 +251,15 @@ def train_updates(config, fluidcr, torch, model, optimizer, loader, device, even
 
 
 def hold_completed(fluidcr, events, step):
-    # Completion is a collector contract, not launcher exit(0): StatefulSets
-    # restart exited containers. There are no optimizer rendezvous while idle.
+    # Legacy collectors keep the trainer alive. The framework launcher instead
+    # needs the application to exit(0), then holds the container itself and
+    # publishes the Pod-UID-bound completion receipt. Never hold both layers.
     if hasattr(signal, "SIGUSR1"):
         signal.signal(signal.SIGUSR1, signal.SIG_IGN)
     fluidcr.cancel_checkpoint_watchdog()
     events.emit("completed", step)
+    if os.environ.get("FLUIDCR_HOLD_ON_COMPLETE") == "1":
+        return
     while True:
         time.sleep(30)
 
