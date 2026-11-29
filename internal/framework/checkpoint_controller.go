@@ -126,15 +126,7 @@ func (r *FrameworkCheckpointReconciler) Reconcile(ctx context.Context, req ctrl.
 			archiveEvidence = map[string]interface{}{"ready": false, "reason": e.Error()}
 		}
 	}
-	interval, err := CheckpointInterval(s.CheckpointSeconds, 0, false, false)
-	if o.SelectedCluster == s.Cloud.Cluster && s.Cloud.Allowed {
-		// The current schedule may be absent on the first pass; that is an
-		// explicit bootstrap cost state, never a fabricated measured duration.
-		if e := r.Get(ctx, client.ObjectKeyFromObject(schedule), schedule); e != nil && !apierrors.IsNotFound(e) {
-			return ctrl.Result{}, e
-		}
-		interval, intervalEvidence, err = r.cloudInterval(ctx, run, work, schedule, s, o, now)
-	}
+	interval, intervalEvidence, err := r.selectInterval(ctx, run, work, schedule, s, o, now)
 	if err != nil {
 		return pause(err.Error())
 	}

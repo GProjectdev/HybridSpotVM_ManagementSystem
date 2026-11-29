@@ -213,3 +213,76 @@ func TestOperatingPolicyRejectsMixedRiskSnapshots(t *testing.T) {
 		}
 	}
 }
+
+func TestFixedCompositionSkipsRiskReplacementButHandlesInterruption(t *testing.T) {
+	ctx := context.Background()
+	run, s, cm, risk, now := cloudPolicyFixture()
+	_, work := initialObjects("Execute")
+	s.WorldSize = 4
+	s.Cloud.MaxWorkers = 7
+	fixed := int64(1)
+	s.ResourcePolicy = ResourcePolicySpec{FixedOnDemand: &fixed}
+	run.Object["spec"] = encode(s)
+	_ = unstructured.SetNestedField(work.Object, int64(4), "spec", "replicas")
+	_ = unstructured.SetNestedField(risk.Object, .08, "status", "lambdaPerHour")
+	cap := named("TrainingCapacity", "ns", initialCapacityName(run))
+	cap.SetUID("capacity")
+	cap.SetGeneration(1)
+	setOwner(cap, run)
+	cs := CapacitySpec{RunRef: ObjectRef{Name: run.GetName(), UID: string(run.GetUID())}, Cluster: s.Cloud.Cluster, TemplateRef: s.Cloud.TemplateRef, MaxWorkers: s.Cloud.MaxWorkers, Deadline: s.Cloud.Deadline}
+	entries := map[string]interface{}{}
+	pods := map[string]interface{}{}
+	nodes := map[string]interface{}{}
+	memberObjects := []client.Object{}
+	for i := 0; i < 4; i++ {
+		name := fmt.Sprintf("slot-%d", i)
+		node := fmt.Sprintf("node-%d", i)
+		pod := fmt.Sprintf("a-%d", i)
+		cs.Allocations = append(cs.Allocations, Allocation{Name: name, Market: func() string {
+			if i == 0 {
+				return "on-demand"
+			}
+			return "spot"
+		}(), State: "Retain"})
+		entries[name] = map[string]interface{}{"phase": "Ready", "nodeName": node, "nodeUID": node + "-uid", "memberUID": name + "-uid", "instanceID": fmt.Sprintf("i-%d", i)}
+		pods[pod] = pod + "-uid"
+		nodes[pod] = node
+		memberObjects = append(memberObjects, &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: node, UID: types.UID(node + "-uid")}, Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}}})
+	}
+	cap.Object["spec"] = encode(cs)
+	cap.Object["status"] = map[string]interface{}{"templateJSON": cm.Data["nodeProvisionSpec.json"], "observedGeneration": int64(1), "observedAt": stamp(now), "allocations": entries}
+	run.Object["status"] = map[string]interface{}{"workloadUID": string(work.GetUID()), "committedCluster": s.Cloud.Cluster, "executionPermit": map[string]interface{}{"workloadUID": string(work.GetUID()), "cluster": s.Cloud.Cluster, "memberWorkloadUID": "member-work", "pods": pods, "nodes": nodes, "issuedAt": stamp(now.Add(-time.Hour))}}
+	c := frameworkClient(run, work, cap, cm, risk)
+	m := frameworkClient(memberObjects...)
+	r := &RunReconciler{Client: c, Now: func() time.Time { return now }, Members: func(string) (client.Reader, error) { return m, nil }}
+	status, _, _ := unstructured.NestedMap(run.Object, "status")
+	for _, lambda := range []float64{0, .009377950574569315, .34520484120736006, .7139978433413979, 10} {
+		_ = unstructured.SetNestedField(risk.Object, lambda, "status", "lambdaPerHour")
+		if err := c.Update(ctx, risk); err != nil {
+			t.Fatal(err)
+		}
+		started, err := r.transitionTrigger(ctx, run, work, cap, s, WorkloadObservation{SelectedCluster: s.Cloud.Cluster, Running: true, Runtime: p.RuntimeSnapshot{WorldSize: 4}}, status)
+		if err != nil || started {
+			t.Fatal("fixed composition caused planned replacement", lambda, started, err)
+		}
+	}
+	_ = unstructured.SetNestedMap(cap.Object, map[string]interface{}{"atRisk": true, "eventID": "notice-1", "instanceID": "i-1", "signalType": "InterruptionNotice", "noticeTime": stamp(now), "interruptionTime": stamp(now.Add(2 * time.Minute))}, "status", "allocations", "slot-1", "spot")
+	if err := c.Status().Update(ctx, cap); err != nil {
+		t.Fatal(err)
+	}
+	started, err := r.transitionTrigger(ctx, run, work, cap, s, WorkloadObservation{SelectedCluster: s.Cloud.Cluster, Running: true, Runtime: p.RuntimeSnapshot{WorldSize: 4}}, status)
+	if err != nil || !started {
+		t.Fatal("fixed composition disabled recovery", started, err)
+	}
+	tr, err := activeTransition(ctx, c, run)
+	if err != nil || tr == nil {
+		t.Fatal(tr, err)
+	}
+	var ts TransitionSpec
+	if err := decodeSpec(tr, &ts); err != nil {
+		t.Fatal(err)
+	}
+	if ts.Mode != "Preemption" || len(ts.AddedAllocations) != 1 || ts.AddedAllocations[0].Market != "spot" {
+		t.Fatal(ts)
+	}
+}

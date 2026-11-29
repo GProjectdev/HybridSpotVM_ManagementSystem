@@ -9,6 +9,22 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
+// selectInterval only selects the interval. The reconciler still requires
+// current all-rank progress, ownership, storage isolation and no active transition.
+func (r *FrameworkCheckpointReconciler) selectInterval(ctx context.Context, run, work, schedule *unstructured.Unstructured, s RunSpec, o WorkloadObservation, now time.Time) (int64, map[string]interface{}, error) {
+	if err := s.Validate(); err != nil {
+		return 0, nil, err
+	}
+	interval, err := CheckpointInterval(s.CheckpointSeconds, 0, false, false)
+	if s.CheckpointMode == "Fixed" {
+		return interval, map[string]interface{}{"intervalSource": "fixed-user-periodic-interval", "requestedSeconds": s.CheckpointSeconds, "safetyMaximumSeconds": int64(MaximumCheckpointSeconds), "selectedSeconds": interval}, err
+	}
+	if o.SelectedCluster == s.Cloud.Cluster && s.Cloud.Allowed {
+		return r.cloudInterval(ctx, run, work, schedule, s, o, now)
+	}
+	return interval, map[string]interface{}{"intervalSource": "user-interval-on-premise", "selectedSeconds": interval}, err
+}
+
 func (r *FrameworkCheckpointReconciler) cloudInterval(ctx context.Context, run, work, schedule *unstructured.Unstructured, s RunSpec, o WorkloadObservation, now time.Time) (int64, map[string]interface{}, error) {
 	cap := named("TrainingCapacity", run.GetNamespace(), initialCapacityName(run))
 	if err := r.Get(ctx, key(run.GetNamespace(), cap.GetName()), cap); err != nil {

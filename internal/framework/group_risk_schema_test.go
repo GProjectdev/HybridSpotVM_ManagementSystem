@@ -86,3 +86,56 @@ func TestGroupRiskSchemaAdmissionAndRoundTrip(t *testing.T) {
 		})
 	}
 }
+
+func TestEvaluationControlSchemaAndPruning(t *testing.T) {
+	data, err := os.ReadFile("../../config/framework/trainingruns.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var crd extv1.CustomResourceDefinition
+	if err := yaml.Unmarshal(data, &crd); err != nil {
+		t.Fatal(err)
+	}
+	schema := &ext.JSONSchemaProps{}
+	if err := extv1.Convert_v1_JSONSchemaProps_To_apiextensions_JSONSchemaProps(crd.Spec.Versions[0].Schema.OpenAPIV3Schema, schema, nil); err != nil {
+		t.Fatal(err)
+	}
+	validator, _, err := validation.NewSchemaValidator(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ss, err := structural.NewStructural(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cel := schemacel.NewValidator(ss, true, celconfig.PerCallLimit)
+	for _, tc := range []struct {
+		mode       string
+		fixed, min int64
+		valid      bool
+	}{{"Fixed", 0, 0, true}, {"Adaptive", 1, 0, true}, {"Fixed", 2, 1, true}, {"Fixed", 3, 0, false}, {"Fixed", -1, 0, false}, {"Fixed", 0, 1, false}, {"typo", 1, 0, false}} {
+		run, _ := initialObjects("Observe")
+		sp := run.Object["spec"].(map[string]interface{})
+		sp["worldSize"] = int64(2)
+		sp["checkpointMode"] = tc.mode
+		sp["resourcePolicy"] = map[string]interface{}{"fixedOnDemand": tc.fixed, "minOnDemand": tc.min}
+		errs := validation.ValidateCustomResource(field.NewPath("run"), run.Object, validator)
+		ce, _ := cel.Validate(context.Background(), field.NewPath("run"), ss, run.Object, nil, celconfig.RuntimeCELCostBudget)
+		if (len(errs) == 0 && len(ce) == 0) != tc.valid {
+			t.Fatal(tc, errs, ce)
+		}
+		if tc.valid {
+			pruning.Prune(run.Object, ss, true)
+			var s RunSpec
+			if err := decodeSpec(run, &s); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Validate(); err != nil {
+				t.Fatal(err)
+			}
+			if s.CheckpointMode != tc.mode || s.ResourcePolicy.FixedOnDemand == nil || *s.ResourcePolicy.FixedOnDemand != tc.fixed {
+				t.Fatal("contract pruned", s)
+			}
+		}
+	}
+}

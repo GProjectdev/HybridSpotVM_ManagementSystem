@@ -72,6 +72,10 @@ spec:
                 format: int64
                 minimum: 1
                 maximum: 604800
+              checkpointMode:
+                type: string
+                enum: [Adaptive, Fixed]
+                description: Omission preserves Adaptive scheduling. Fixed controls periodic requests only; emergency checkpoint and restore safety remain enabled. Both modes respect the system maximum interval.
               failover:
                 type: object
                 properties:
@@ -123,6 +127,12 @@ spec:
                     format: int64
                     minimum: 0
                     default: 0
+                  fixedOnDemand:
+                    type: integer
+                    format: int64
+                    minimum: 0
+                    maximum: 128
+                    description: Explicit worker composition overrides risk and price allocation decisions; risk still controls Adaptive checkpoints and interruption recovery remains enabled.
                   forecastSeconds:
                     type: integer
                     format: int64
@@ -198,6 +208,8 @@ spec:
             - mode
             - cloud
             x-kubernetes-validations:
+            - rule: '!has(self.resourcePolicy) || !has(self.resourcePolicy.fixedOnDemand) || (self.resourcePolicy.fixedOnDemand <= self.worldSize && (!has(self.resourcePolicy.minOnDemand) || self.resourcePolicy.fixedOnDemand >= self.resourcePolicy.minOnDemand))'
+              message: fixedOnDemand must be at least minOnDemand and no greater than worldSize
             - rule: self.workloadRef == oldSelf.workloadRef
               message: workloadRef is immutable; submit a new Run
             - rule: self.onPremiseCluster == oldSelf.onPremiseCluster

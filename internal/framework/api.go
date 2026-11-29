@@ -30,19 +30,22 @@ type ObjectRef struct {
 }
 
 type RunSpec struct {
-	WorkloadRef        ObjectRef          `json:"workloadRef"`
-	OnPremiseCluster   string             `json:"onPremiseCluster"`
-	WorldSize          int64              `json:"worldSize"`
-	WaitSeconds        *int64             `json:"waitSeconds,omitempty"`
-	PreparationSeconds *int64             `json:"preparationSeconds,omitempty"`
-	CheckpointSeconds  int64              `json:"checkpointSeconds"`
-	RuntimePort        int64              `json:"runtimePort,omitempty"`
-	Container          string             `json:"container,omitempty"`
-	ExecutionGate      bool               `json:"executionGate,omitempty"`
-	Suspend            bool               `json:"suspend,omitempty"`
-	CompletionPolicy   string             `json:"completionPolicy,omitempty"`
-	ResourcePolicy     ResourcePolicySpec `json:"resourcePolicy,omitempty"`
-	Failover           FailoverSpec       `json:"failover,omitempty"`
+	WorkloadRef        ObjectRef `json:"workloadRef"`
+	OnPremiseCluster   string    `json:"onPremiseCluster"`
+	WorldSize          int64     `json:"worldSize"`
+	WaitSeconds        *int64    `json:"waitSeconds,omitempty"`
+	PreparationSeconds *int64    `json:"preparationSeconds,omitempty"`
+	CheckpointSeconds  int64     `json:"checkpointSeconds"`
+	// Fixed selects the requested periodic interval (still subject to the
+	// system safety ceiling). Omission preserves Adaptive Cloud scheduling.
+	CheckpointMode   string             `json:"checkpointMode,omitempty"`
+	RuntimePort      int64              `json:"runtimePort,omitempty"`
+	Container        string             `json:"container,omitempty"`
+	ExecutionGate    bool               `json:"executionGate,omitempty"`
+	Suspend          bool               `json:"suspend,omitempty"`
+	CompletionPolicy string             `json:"completionPolicy,omitempty"`
+	ResourcePolicy   ResourcePolicySpec `json:"resourcePolicy,omitempty"`
+	Failover         FailoverSpec       `json:"failover,omitempty"`
 	// Observe is the default for staged rollout. Execute is an explicit user
 	// intent, not an annotation silently enabling mutations on old workloads.
 	Mode  string    `json:"mode"`
@@ -71,11 +74,13 @@ func (f FailoverSpec) limits() (time.Duration, int64) {
 // ResourcePolicySpec defaults to paper-eq6-7; group-risk-v1 is explicit opt-in. It is part of
 // the training request, not a replacement for Karmada placement policy.
 type ResourcePolicySpec struct {
-	Method          string             `json:"method,omitempty"`
-	GroupRisk       *p.GroupRiskPolicy `json:"groupRisk,omitempty"`
-	Alpha           *float64           `json:"alpha,omitempty"`
-	MinOnDemand     int64              `json:"minOnDemand,omitempty"`
-	ForecastSeconds int64              `json:"forecastSeconds,omitempty"`
+	Method      string             `json:"method,omitempty"`
+	GroupRisk   *p.GroupRiskPolicy `json:"groupRisk,omitempty"`
+	Alpha       *float64           `json:"alpha,omitempty"`
+	MinOnDemand int64              `json:"minOnDemand,omitempty"`
+	// Explicit composition controls allocation only, never interruption recovery.
+	FixedOnDemand   *int64 `json:"fixedOnDemand,omitempty"`
+	ForecastSeconds int64  `json:"forecastSeconds,omitempty"`
 }
 
 func (s ResourcePolicySpec) method() string {
@@ -94,7 +99,7 @@ func (s ResourcePolicySpec) validateMethod(world int64) error {
 	if horizon == 0 {
 		horizon = p.DefaultForecastHorizonSeconds
 	}
-	return p.ValidateFixedComposition(p.PolicyInput{VMPolicyMethod: method, GroupRisk: s.GroupRisk, TargetWorkers: world, MinOnDemand: s.MinOnDemand, ForecastSeconds: horizon})
+	return p.ValidateFixedComposition(p.PolicyInput{VMPolicyMethod: method, GroupRisk: s.GroupRisk, TargetWorkers: world, MinOnDemand: s.MinOnDemand, FixedOnDemand: s.FixedOnDemand, ForecastSeconds: horizon})
 }
 
 type CloudSpec struct {
@@ -244,6 +249,9 @@ func gvk(kind string) schema.GroupVersionKind {
 }
 
 func (s RunSpec) Validate() error {
+	if s.CheckpointMode != "" && s.CheckpointMode != "Adaptive" && s.CheckpointMode != "Fixed" {
+		return fmt.Errorf("checkpointMode must be Adaptive or Fixed")
+	}
 	if s.CompletionPolicy != "" && s.CompletionPolicy != "Retain" && s.CompletionPolicy != "AllRanksSucceeded" {
 		return fmt.Errorf("completionPolicy must be Retain or AllRanksSucceeded")
 	}
