@@ -6,5 +6,5 @@ ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 CUBLAS_WORKSPACE_CONFIG=:4096:8
     FLUIDCR_DISTRIBUTED=1 FLUIDCR_DISABLE_ENUMERATE_PATCH=1 FLUIDCR_DISABLE_ITER_PATCH=1 \
     FLUIDCR_DISABLE_EPOCH_RANGE_PATCH=1 EVAL_MODEL=resnet50 EVAL_DATA_ROOT=/datasets/cifar10
 WORKDIR /workspace
-COPY resnet18/train_resnet18.py resnet50/train_resnet50.py /workspace/
+COPY resnet18/observation_window.py resnet18/train_resnet18.py resnet18/restore_audit.py resnet50/train_resnet50.py /workspace/
 CMD ["python", "-u", "/workspace/train_resnet18.py"]

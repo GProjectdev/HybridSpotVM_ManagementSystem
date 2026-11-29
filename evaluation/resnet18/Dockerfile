@@ -13,7 +13,7 @@ ENV PYTHONUNBUFFERED=1 \
     EVAL_DATA_ROOT=/datasets/cifar10
 
 WORKDIR /workspace
-COPY train_resnet18.py /workspace/train_resnet18.py
+COPY observation_window.py train_resnet18.py restore_audit.py /workspace/
 
 # FluidCR's webhook wraps the explicit Pod command with its injected launcher.
 CMD ["python", "-u", "/workspace/train_resnet18.py"]

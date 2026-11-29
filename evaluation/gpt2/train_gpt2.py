@@ -80,6 +80,8 @@ def load_workload(config):
 
 def workload_digest(config, dataset):
     contract = asdict(config)
+    if not config.observation_control:
+        contract.pop("observation_control")
     for key in ("rank", "local_rank", "data_root", "model_root"):
         contract.pop(key)
     contract.update(dataset=dataset.manifest, model_files=dataset.model_files,
