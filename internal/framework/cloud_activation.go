@@ -41,7 +41,7 @@ func resourcePolicyInput(run, template *unstructured.Unstructured, s RunSpec) (p
 
 // initialCloudDecision uses the existing policy calculation. Initial allocation
 // has no measured eviction loss yet; the decision explicitly retains Bootstrap.
-func initialCloudDecision(ctx context.Context, c client.Reader, run *unstructured.Unstructured, s RunSpec, now time.Time) (p.Decision, map[string]interface{}, error) {
+func initialCloudDecision(ctx context.Context, c client.Reader, run *unstructured.Unstructured, s RunSpec, clock func() time.Time) (p.Decision, map[string]interface{}, error) {
 	cm := &corev1.ConfigMap{}
 	if err := c.Get(ctx, key(run.GetNamespace(), s.Cloud.TemplateRef), cm); err != nil {
 		return p.Decision{}, nil, err
@@ -64,10 +64,14 @@ func initialCloudDecision(ctx context.Context, c client.Reader, run *unstructure
 	if err := c.Get(ctx, key(run.GetNamespace(), s.Cloud.RiskProfileRef), riskObject); err != nil {
 		return p.Decision{}, nil, err
 	}
+	// The collector may publish a new observation while these API reads are in
+	// flight. Validate against the time AFTER reading it, not reconcile start.
+	// Do not add a tolerance: genuinely future or expired evidence stays invalid.
+	now := clock().UTC()
 	risk := p.ReadRiskStatus(riskObject)
 	at, err := time.Parse(time.RFC3339Nano, risk.ObservedAt)
 	if err != nil || at.After(now) || !p.RiskFreshForPolicy(input, risk, now) || riskObject.GetUID() == "" || !riskObject.GetDeletionTimestamp().IsZero() {
-		return p.Decision{}, nil, fmt.Errorf("fresh current-generation risk and price evidence required")
+		return p.Decision{}, nil, fmt.Errorf("fresh current-generation risk and price evidence required: ready=%t generation=%d observedGeneration=%d observedAt=%q validUntil=%q evaluatedAt=%s", risk.Ready, risk.Generation, risk.ObservedGeneration, risk.ObservedAt, risk.ValidUntil, stamp(now))
 	}
 	if risk.Provider != "AWS" || risk.Region == "" || risk.Region != input.Capacity.Region || risk.AvailabilityZone == "" || risk.AvailabilityZone != input.Capacity.AvailabilityZone || risk.InstanceType == "" || risk.InstanceType != input.Capacity.InstanceType {
 		return p.Decision{}, nil, fmt.Errorf("risk market does not match the reviewed capacity template")
@@ -106,7 +110,7 @@ func (r *RunReconciler) initialCapacity(ctx context.Context, run *unstructured.U
 		if err != nil || !r.now().Before(deadline) {
 			return nil, fmt.Errorf("capacity deadline expired")
 		}
-		d, receipt, err := initialCloudDecision(ctx, r.Client, run, s, r.now())
+		d, receipt, err := initialCloudDecision(ctx, r.Client, run, s, r.now)
 		if err != nil {
 			return nil, err
 		}

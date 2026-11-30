@@ -57,7 +57,7 @@ func TestInitialCloudPolicyReusesPaperAndRejectsInvalidEvidence(t *testing.T) {
 				s.ResourcePolicy.Alpha = &a
 			}
 			c := frameworkClient(run, cm, risk)
-			d, receipt, err := initialCloudDecision(context.Background(), c, run, s, now)
+			d, receipt, err := initialCloudDecision(context.Background(), c, run, s, func() time.Time { return now })
 			if kind != "valid" && kind != "high-risk" {
 				if err == nil {
 					t.Fatal("untrusted input authorized allocation")

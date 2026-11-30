@@ -27,7 +27,7 @@ func TestFixedCompositionInitialAndOperatingRiskSweep(t *testing.T) {
 			if err := c.Update(context.Background(), risk); err != nil {
 				t.Fatal(err)
 			}
-			initial, _, err := initialCloudDecision(context.Background(), c, run, s, now)
+			initial, _, err := initialCloudDecision(context.Background(), c, run, s, func() time.Time { return now })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -49,7 +49,7 @@ func TestCheckpointSelectionModesAndSafetyCap(t *testing.T) {
 	_ = unstructured.SetNestedField(run.Object, "cap-uid", "status", "initialCapacityUID")
 	_ = unstructured.SetNestedField(risk.Object, 1.0, "status", "lambdaPerHour")
 	c := frameworkClient(run, work, cm, risk, cap)
-	r := &FrameworkCheckpointReconciler{Client: c, Members: func(string) (client.Reader, error) { return c, nil }}
+	r := &FrameworkCheckpointReconciler{Client: c, Now: func() time.Time { return now }, Members: func(string) (client.Reader, error) { return c, nil }}
 	for _, tc := range []struct {
 		mode          string
 		seconds, want int64

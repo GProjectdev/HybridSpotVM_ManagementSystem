@@ -36,7 +36,7 @@ func TestGroupRiskInitialAndOperatingDecisions(t *testing.T) {
 		if err := c.Update(ctx, risk); err != nil {
 			t.Fatal(err)
 		}
-		initial, _, err := initialCloudDecision(ctx, c, run, s, now)
+		initial, _, err := initialCloudDecision(ctx, c, run, s, func() time.Time { return now })
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -155,7 +155,7 @@ func TestGroupRiskChangeCreatesOnlyRequiredAdditiveReplacement(t *testing.T) {
 func TestGroupRiskFrameworkRejectsInvalidMethodAndKeepsDefault(t *testing.T) {
 	run, s, cm, risk, now := cloudPolicyFixture()
 	c := frameworkClient(run, cm, risk)
-	if d, _, err := initialCloudDecision(context.Background(), c, run, s, now); err != nil || d.VMPolicySource != "desai-section-4.3-equations-6-7-fixed-world" {
+	if d, _, err := initialCloudDecision(context.Background(), c, run, s, func() time.Time { return now }); err != nil || d.VMPolicySource != "desai-section-4.3-equations-6-7-fixed-world" {
 		t.Fatal(d, err)
 	}
 	for _, policy := range []ResourcePolicySpec{
@@ -168,7 +168,7 @@ func TestGroupRiskFrameworkRejectsInvalidMethodAndKeepsDefault(t *testing.T) {
 		if s.Validate() == nil {
 			t.Fatal("invalid Run accepted", policy)
 		}
-		if _, _, err := initialCloudDecision(context.Background(), c, run, s, now); err == nil {
+		if _, _, err := initialCloudDecision(context.Background(), c, run, s, func() time.Time { return now }); err == nil {
 			t.Fatal("invalid contract allocated", policy)
 		}
 	}

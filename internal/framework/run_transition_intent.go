@@ -379,7 +379,7 @@ func (r *RunReconciler) confirmedSourceFailure(ctx context.Context, cluster stri
 	return false, "", nil
 }
 func (r *RunReconciler) operatingCloudDecision(ctx context.Context, run, work, cap *unstructured.Unstructured, s RunSpec, o WorkloadObservation) (p.Decision, map[string]interface{}, error) {
-	d, receipt, e := initialCloudDecision(ctx, r.Client, run, s, r.now())
+	d, receipt, e := initialCloudDecision(ctx, r.Client, run, s, r.now)
 	if e != nil {
 		return d, nil, e
 	}

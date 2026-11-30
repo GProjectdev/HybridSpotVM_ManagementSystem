@@ -31,7 +31,7 @@ func TestCloudCheckpointUsesActualSpotAndNeverDisablesOnMissingRisk(t *testing.T
 				s.CheckpointSeconds = 15
 			}
 			c := frameworkClient(run, work, cm, risk, cap)
-			r := &FrameworkCheckpointReconciler{Client: c, Members: func(string) (client.Reader, error) { return c, nil }}
+			r := &FrameworkCheckpointReconciler{Client: c, Now: func() time.Time { return now }, Members: func(string) (client.Reader, error) { return c, nil }}
 			interval, evidence, err := r.cloudInterval(context.Background(), run, work, p.NewObject("FluidCRMigration"), s, WorkloadObservation{SelectedCluster: "aws1"}, now)
 			if scenario == "wrong-capacity" {
 				if err == nil {

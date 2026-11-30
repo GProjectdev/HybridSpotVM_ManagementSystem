@@ -24,6 +24,13 @@ type FrameworkCheckpointReconciler struct {
 	Now     func() time.Time
 }
 
+func (r *FrameworkCheckpointReconciler) now() time.Time {
+	if r.Now != nil {
+		return r.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
 func (r *FrameworkCheckpointReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	run := named("TrainingRun", req.Namespace, req.Name)
 	if err := r.Get(ctx, req.NamespacedName, run); err != nil {

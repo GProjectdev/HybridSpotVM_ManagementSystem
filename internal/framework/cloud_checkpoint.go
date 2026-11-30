@@ -63,7 +63,7 @@ func (r *FrameworkCheckpointReconciler) cloudInterval(ctx context.Context, run, 
 		meta["intervalSource"] = "user-interval-no-spot"
 		return cp.MaxIntervalSeconds, meta, nil
 	}
-	d, receipt, err := initialCloudDecision(ctx, r.Client, run, s, now)
+	d, receipt, err := initialCloudDecision(ctx, r.Client, run, s, r.now)
 	if err != nil {
 		// Unknown risk never means zero and must not disable periodic saving.
 		// Reuse the established policy's explicitly labelled unknown-risk fallback.
