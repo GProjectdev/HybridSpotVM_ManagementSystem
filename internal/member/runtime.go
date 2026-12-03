@@ -62,6 +62,7 @@ func (r *RuntimeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	if collectErr != nil {
 		status["phase"] = "Unavailable"
 		status["message"] = collectErr.Error()
+		retainUnavailableCheckpointProgress(o, status)
 		status["readyRanks"] = int64(0)
 		// Identity remains useful for fencing, but must never imply healthy ranks.
 		if _, captured := status["sourcePods"]; !captured && resource.String(o, "status", "sourceWorldUID") == resource.String(o, "spec", "workloadRef", "uid") {
@@ -73,6 +74,7 @@ func (r *RuntimeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	} else {
 		previous, _, _ := unstructured.NestedSlice(o.Object, "status", "pods")
 		attachPreviousObservations(status["pods"].([]interface{}), previous)
+		retainCheckpointProgress(o, status)
 	}
 	if err := resource.SetStatus(ctx, r.Client, o, status); err != nil {
 		return ctrl.Result{}, err
@@ -150,6 +152,7 @@ func (r *RuntimeReconciler) collect(ctx context.Context, ns, name, originUID str
 	var minStep int64
 	var checkpoint string
 	completedRanks := int64(0)
+	pausedRanks := int64(0)
 	h := r.HTTP
 	if h == nil {
 		h = &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -199,8 +202,11 @@ func (r *RuntimeReconciler) collect(ctx context.Context, ns, name, originUID str
 		if sample.GlobalStep == 0 {
 			return fmt.Errorf("pod %s has not completed its first optimizer update", pod.Name)
 		}
-		if (sample.State != "Running" && sample.State != "Completed") || sample.WorldSize != expected || sample.Rank < 0 || sample.Rank >= expected || sample.GlobalStep < 0 || seen[sample.Rank] {
+		if (sample.State != "Running" && sample.State != "Completed" && sample.State != "CheckpointReady") || sample.WorldSize != expected || sample.Rank < 0 || sample.Rank >= expected || sample.GlobalStep < 0 || seen[sample.Rank] {
 			return fmt.Errorf("pod %s invalid rank membership", pod.Name)
+		}
+		if sample.State == "CheckpointReady" {
+			pausedRanks++
 		}
 		if sample.State == "Completed" {
 			proof := sample.Completion
@@ -269,6 +275,25 @@ func (r *RuntimeReconciler) collect(ctx context.Context, ns, name, originUID str
 	}
 	status["workloadUID"] = originUID
 	status["memberWorkloadUID"] = string(sts.UID)
+	if pausedRanks > 0 {
+		status["phase"], status["readyRanks"] = "Checkpointing", int64(0)
+		if pausedRanks == expected && checkpoint != "" {
+			aligned := true
+			identities := map[string]interface{}{}
+			for _, sample := range timings {
+				if sample.GlobalStep != minStep {
+					aligned = false
+				}
+			}
+			for _, raw := range samples {
+				v := raw.(map[string]interface{})
+				identities[v["name"].(string)] = v["uid"]
+			}
+			if aligned {
+				status["checkpointProgress"] = map[string]interface{}{"checkpointID": checkpoint, "commonStep": minStep, "worldSize": expected, "workloadUID": originUID, "memberWorkloadUID": string(sts.UID), "pods": identities, "observedAt": time.Now().UTC().Format(time.RFC3339Nano)}
+			}
+		}
+	}
 	aggregateIterationTiming(status, timings, time.Now())
 	return nil
 }

@@ -99,9 +99,23 @@ spec:
                 properties:
                   method:
                     type: string
-                    enum: [paper-eq6-7, group-risk-v1]
-                    default: paper-eq6-7
-                    description: group-risk-v1 is an explicit independent per-instance hazard model, not Desai throughput alpha or a measured cost optimizer.
+                    enum: [desai-group-v2, paper-eq6-7, group-risk-v1]
+                    default: desai-group-v2
+                    description: desai-group-v2 is the v7 whole-DDP-group Eq6/7 policy. Earlier methods are explicit compatibility modes; group-risk-v1 uses independent per-instance hazard.
+                  onDemandSeconds:
+                    type: integer
+                    format: int64
+                    minimum: 1
+                    maximum: 86400
+                    default: 3600
+                    description: Minimum OD residence after verified group progress, also used by the Eq7 cost comparator.
+                  recoveryMaxAgeSeconds:
+                    type: integer
+                    format: int64
+                    minimum: 1
+                    maximum: 86400
+                    default: 3600
+                    description: Verified recovery coefficient validity; expiration returns to throughput-only decisions.
                   groupRisk:
                     type: object
                     required: [minimumSurvivalProbability, hazardBasis]

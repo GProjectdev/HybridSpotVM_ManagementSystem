@@ -45,6 +45,7 @@ func TestGroupRiskSchemaAdmissionAndRoundTrip(t *testing.T) {
 	}{
 		{"legacy-omitted", "", "", 0, false, true},
 		{"paper", "paper-eq6-7", "", 0, false, true},
+		{"desai-group", "desai-group-v2", "", 0, false, true},
 		{"group", "group-risk-v1", "per-instance-independent", .8, true, true},
 		{"certainty", "group-risk-v1", "per-instance-independent", 1, true, true},
 		{"missing-group", "group-risk-v1", "", 0, false, false},

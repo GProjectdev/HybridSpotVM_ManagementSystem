@@ -216,12 +216,15 @@ func (r *RunReconciler) transitionTrigger(ctx context.Context, run, work, cap *u
 			remaining = -remaining
 		}
 		slots := rs.Cloud.MaxWorkers - rs.WorldSize
+		if rs.ResourcePolicy.method() == p.DesaiGroupMethod && remaining > slots {
+			return false, fmt.Errorf("whole-group policy replacement requires %d spare slots; approved headroom is %d", remaining, slots)
+		}
 		for _, name := range names {
 			if remaining == 0 || int64(len(replace)) >= slots {
 				break
 			}
 			if markets[name] != targetMarket {
-				if targetMarket == "spot" && allocationHeld(run, name, r.now()) {
+				if rs.ResourcePolicy.method() != p.DesaiGroupMethod && targetMarket == "spot" && allocationHeld(run, name, r.now()) {
 					continue
 				}
 				replace[name] = targetMarket
@@ -396,7 +399,7 @@ func (r *RunReconciler) operatingCloudDecision(ctx context.Context, run, work, c
 	in.SourceCluster = o.SelectedCluster
 	in.WorkloadRef = p.WorkloadRef{APIVersion: "apps/v1", Kind: "StatefulSet", Name: work.GetName(), UID: work.GetUID()}
 	in.RuntimeRefName = run.GetName() + "-runtime"
-	in.Economics = p.EconomicsPolicy{Enabled: true, LossCostPerEviction: -1, OnDemandDurationSeconds: 3600}
+	in.Economics = p.EconomicsPolicy{Enabled: true, LossCostPerEviction: -1, OnDemandDurationSeconds: s.ResourcePolicy.residenceSeconds()}
 	riskObj := named("SpotRiskProfile", run.GetNamespace(), s.Cloud.RiskProfileRef)
 	if e = r.Get(ctx, client.ObjectKeyFromObject(riskObj), riskObj); e != nil {
 		return d, nil, e
@@ -422,12 +425,17 @@ func (r *RunReconciler) operatingCloudDecision(ctx context.Context, run, work, c
 		}
 	}
 	// Group-risk-v1 is risk-only; per-VM loss calibration is not a group cost model.
-	if in.VMPolicyMethod != p.GroupRiskMethod {
+	if in.VMPolicyMethod == p.DesaiGroupMethod {
+		in.GroupEconomics, receipt["groupEconomics"] = r.groupEconomics(ctx, run, work, s, o)
+	} else if in.VMPolicyMethod != p.GroupRiskMethod {
 		if e = management.ApplyVerifiedRecoveryEconomics(ctx, r.Client, &in, o.Runtime, risk, r.now()); e != nil {
 			return d, nil, e
 		}
 	}
 	d = p.DecideAt(in, o.Runtime, risk, r.now())
+	if in.VMPolicyMethod == p.DesaiGroupMethod {
+		applyGroupResidence(run, cap, s, in, o.Runtime, risk, &d, r.now())
+	}
 	if d.ProvisioningBlocked || d.SpotWorkers+d.OnDemandWorkers != s.WorldSize {
 		return d, nil, fmt.Errorf("operating policy blocks allocation: %s", d.Reason)
 	}

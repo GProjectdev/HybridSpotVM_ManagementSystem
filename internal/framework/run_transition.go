@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/GProjectdev/HybridSpotVM_ManagementSystem/internal/management"
+	p "github.com/GProjectdev/HybridSpotVM_ManagementSystem/internal/policy"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -170,7 +171,10 @@ func (r *RunReconciler) reconcileTransitionIntent(ctx context.Context, run, work
 	}
 	history := status["verifiedTransitions"].(map[string]interface{})
 	if history[string(t.GetUID())] == nil {
-		history[string(t.GetUID())] = map[string]interface{}{"requestUID": string(request.GetUID()), "verifiedAt": str(request, "status", "verification", "verifiedAt"), "targetAllocations": status["activeAllocations"]}
+		history[string(t.GetUID())] = map[string]interface{}{"requestUID": string(request.GetUID()), "verifiedAt": str(request, "status", "verification", "verifiedAt"), "progressObservedAt": stamp(r.now()), "targetAllocations": status["activeAllocations"]}
+		if rs.ResourcePolicy.method() == p.DesaiGroupMethod && !t.GetCreationTimestamp().Time.IsZero() && r.now().After(t.GetCreationTimestamp().Time) {
+			status["policyRecovery"] = map[string]interface{}{"runUID": string(run.GetUID()), "workloadUID": string(work.GetUID()), "workloadTemplateSHA256": workloadTemplateSHA(work), "worldSize": rs.WorldSize, "targetCluster": ts.TargetCluster, "transitionName": t.GetName(), "transitionUID": string(t.GetUID()), "requestUID": string(request.GetUID()), "observedAt": stamp(r.now()), "recoverySeconds": r.now().Sub(t.GetCreationTimestamp().Time).Seconds()}
+		}
 	}
 	base = cap.DeepCopy()
 	changed = false

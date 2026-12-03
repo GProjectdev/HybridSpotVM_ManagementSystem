@@ -21,6 +21,7 @@ func cloudPolicyFixture() (*unstructured.Unstructured, RunSpec, *corev1.ConfigMa
 	s.WorldSize = 2
 	s.ExecutionGate = true
 	s.ResourcePolicy.MinOnDemand = 1
+	s.ResourcePolicy.Method = "paper-eq6-7" // Existing v6 contract is explicitly pinned.
 	s.Cloud = CloudSpec{Allowed: true, Cluster: "aws1", TemplateRef: "template", RiskProfileRef: "risk", MaxWorkers: 3, Deadline: stamp(now.Add(time.Hour))}
 	run.Object["spec"] = encode(s)
 	immutable := true

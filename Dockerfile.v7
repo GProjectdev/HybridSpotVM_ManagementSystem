@@ -1,0 +1,13 @@
+FROM golang:1.24 AS build
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+RUN set -eu; for component in training-run-controller training-capacity-controller training-transition-controller training-run-checkpoint-coordinator training-runtime-controller training-execution-gate public-cloud-vm-collector spot-watcher; do \
+    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -o "/out/$component" "./cmd/$component"; done
+FROM gcr.io/distroless/static:nonroot
+ARG COMPONENT
+COPY --from=build /out/${COMPONENT} /manager
+USER 65532:65532
+ENTRYPOINT ["/manager"]

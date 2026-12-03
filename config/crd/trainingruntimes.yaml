@@ -82,6 +82,9 @@ spec:
                 minimum: 0
               workerSession:
                 type: string
+              checkpointProgress:
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
               iterationMeasurement:
                 type: object
                 properties:
@@ -261,6 +264,9 @@ spec:
                           minimum: 0
                         workerSession:
                           type: string
+                        checkpointProgress:
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
                         iterationMeasurement:
                           type: object
                           properties:

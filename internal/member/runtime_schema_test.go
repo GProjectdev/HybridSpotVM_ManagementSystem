@@ -31,6 +31,7 @@ func TestRuntimeCompletionEvidenceSurvivesAPISchemaPruning(t *testing.T) {
 	}
 	for _, aggregated := range []bool{false, true} {
 		status := map[string]interface{}{"phase": "Completed", "completedRanks": float64(1), "pods": []interface{}{map[string]interface{}{"name": "worker-0", "uid": "pod-uid", "state": "Completed", "completion": map[string]interface{}{"podUID": "pod-uid", "nodeName": "node", "exitCode": float64(0), "finishedAt": "2026-11-30T00:00:00Z"}}}}
+		status["checkpointProgress"] = map[string]interface{}{"checkpointID": "round-1", "commonStep": float64(42), "worldSize": float64(1), "workloadUID": "work", "memberWorkloadUID": "member", "observedAt": "2026-12-03T00:00:00Z", "pods": map[string]interface{}{"worker-0": "pod-uid"}}
 		expected, _ := json.Marshal(status)
 		wrapped := status
 		if aggregated {

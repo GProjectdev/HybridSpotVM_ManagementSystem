@@ -52,6 +52,7 @@ type WorkloadRef struct {
 }
 
 type RuntimeSnapshot struct {
+	CheckpointProgress   map[string]interface{}
 	IterationTimeSeconds float64
 	IterationMethod      string
 	IterationAggregation string
@@ -151,6 +152,7 @@ type RiskBand struct {
 }
 
 type PolicyInput struct {
+	GroupEconomics  GroupEconomics
 	Suspended       bool
 	Namespace       string
 	PolicyName      string
@@ -173,6 +175,7 @@ type PolicyInput struct {
 }
 
 type Decision struct {
+	DesaiGroup                *DesaiGroupDecision `json:"desaiGroup,omitempty"`
 	DecisionStage             string
 	IntervalSource            string
 	PriceEvaluated            bool
@@ -309,7 +312,9 @@ func ReadRuntimeStatus(obj *unstructured.Unstructured, sourceCluster string) Run
 			observed = templateGeneration
 		}
 	}
+	checkpointProgress, _, _ := unstructured.NestedMap(selected, "status", "checkpointProgress")
 	return RuntimeSnapshot{
+		CheckpointProgress:   checkpointProgress,
 		IterationTimeSeconds: nestedFloatDefault(selected, 0, "status", "iterationTimeSeconds"),
 		IterationMethod:      nestedStringDefault(selected, "", "status", "iterationMeasurement", "method"),
 		IterationAggregation: nestedStringDefault(selected, "", "status", "iterationMeasurement", "aggregation"),
@@ -365,11 +370,16 @@ func ValidateFixedComposition(input PolicyInput) error {
 	if err := validateGroupRisk(input); err != nil {
 		return err
 	}
-	if input.VMPolicyMethod != "" && input.VMPolicyMethod != "legacy-survival" && input.VMPolicyMethod != "paper-eq6-7" && input.VMPolicyMethod != GroupRiskMethod {
+	if input.VMPolicyMethod != "" && input.VMPolicyMethod != "legacy-survival" && input.VMPolicyMethod != "paper-eq6-7" && input.VMPolicyMethod != GroupRiskMethod && input.VMPolicyMethod != DesaiGroupMethod {
 		return fmt.Errorf("unsupported spec.policy.method")
 	}
 	if input.VMPolicyMethod == "paper-eq6-7" && (input.MinOnDemand < 0 || input.MinOnDemand > input.TargetWorkers || input.Economics.OnDemandDurationSeconds < 0 || input.Economics.OnDemandDurationSeconds > 86400) {
 		return fmt.Errorf("invalid paper policy minimum capacity or OD duration")
+	}
+	if input.VMPolicyMethod == DesaiGroupMethod {
+		if err := validateDesaiGroup(input); err != nil {
+			return err
+		}
 	}
 	if input.FixedOnDemand == nil {
 		return nil
@@ -394,6 +404,9 @@ func DecideAt(input PolicyInput, runtime RuntimeSnapshot, risk RiskSnapshot, now
 	}
 	if input.VMPolicyMethod == GroupRiskMethod {
 		return decideGroupRisk(input, runtime, risk, now)
+	}
+	if input.VMPolicyMethod == DesaiGroupMethod {
+		return decideDesaiGroup(input, runtime, risk, now)
 	}
 	spot := maxStableSpotWorkers(desired, risk.LambdaPerHour, float64(horizonSeconds)/3600, alpha)
 	if input.VMPolicyMethod == "paper-eq6-7" {

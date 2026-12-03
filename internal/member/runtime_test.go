@@ -182,3 +182,45 @@ func TestRuntimeWaitsForFirstCompletedUpdate(t *testing.T) {
 		t.Fatalf("initialized worker rejected: %v", e)
 	}
 }
+
+func TestPausedWholeWorldProvidesCheckpointStepWithoutHealthyRanks(t *testing.T) {
+	for _, scenario := range []string{"aligned", "unaligned", "mixed"} {
+		t.Run(scenario, func(t *testing.T) {
+			calls := int64(0)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				rank := calls
+				calls++
+				sample := RuntimeObservation{GlobalStep: 42, CheckpointID: "round-1", Rank: rank, WorldSize: 2, ObservedAt: time.Now().UTC().Format(time.RFC3339Nano), State: "CheckpointReady"}
+				if scenario == "unaligned" && rank == 1 {
+					sample.GlobalStep = 43
+				}
+				if scenario == "mixed" && rank == 1 {
+					sample.State = "Running"
+				}
+				_ = json.NewEncoder(w).Encode(sample)
+			}))
+			defer server.Close()
+			host, portStr, _ := net.SplitHostPort(server.Listener.Addr().String())
+			port, _ := strconv.ParseInt(portStr, 10, 64)
+			scheme := runtime.NewScheme()
+			_ = corev1.AddToScheme(scheme)
+			_ = appsv1.AddToScheme(scheme)
+			sts := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Name: "trainer", Namespace: "default", UID: "member", Labels: map[string]string{"training.dcnlab.com/workload-uid": "origin"}}, Spec: appsv1.StatefulSetSpec{Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "trainer"}}}}
+			owner := true
+			objects := []runtime.Object{sts}
+			for i := 0; i < 2; i++ {
+				objects = append(objects, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: fmt.Sprintf("trainer-%d", i), Namespace: "default", UID: types.UID(fmt.Sprintf("pod%d", i)), Labels: map[string]string{"app": "trainer"}, OwnerReferences: []metav1.OwnerReference{{UID: sts.UID, Controller: &owner}}}, Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIP: host}})
+			}
+			c := fake.NewClientBuilder().WithScheme(scheme).WithRuntimeObjects(objects...).Build()
+			r := &RuntimeReconciler{Client: c, HTTP: server.Client()}
+			status := map[string]interface{}{}
+			err := r.collect(context.Background(), "default", "trainer", "origin", 2, port, status)
+			if err != nil || status["phase"] != "Checkpointing" || status["readyRanks"] != int64(0) {
+				t.Fatal(status, err)
+			}
+			if (status["checkpointProgress"] != nil) != (scenario == "aligned") {
+				t.Fatal(status)
+			}
+		})
+	}
+}

@@ -1,0 +1,63 @@
+v7.0 — Evidence-gated whole-DDP-group resource policy
+
+Scope
+TrainingRun resourcePolicy.method=desai-group-v2 is the new default. Explicit
+paper-eq6-7 and group-risk-v1 contracts remain compatibility modes. Existing
+experiment manifests/results are not rewritten. Infrastructure and recovery
+ownership, UID fences, exact-rank restore verification and cleanup remain in
+force. No new GPU performance claim accompanies this software release.
+
+Initial stage: ThroughputOnlyBootstrap
+H=forecastSeconds/3600 (default 1 hour), alpha=0.8.
+P=1-exp(-lambda*H); throughputRatio=exp(-lambda*H).
+A whole DDP group selects All Spot if throughputRatio>=alpha, otherwise All OD.
+The VM selection exponent does not multiply lambda by rank count or divide by
+trace request size. This is a fixed-group adaptation of Desai section 4.3
+Eq6/7, not a calibrated natural interruption probability or shard autoscaler.
+Same-group identical inputs do not produce a mixed composition automatically.
+Prices must be valid; Spot>=OD is an explicit economic guard. A mandatory OD
+floor implies the whole group is OD. fixedOnDemand is an explicit evaluation
+control, not an algorithmically inferred mixture.
+
+Later stage: MeasuredGroupLossAndThroughput
+Only a completed UID-bound transition, backend Verified receipt, fresh all-rank
+progress, aligned current iteration measurement, and durable checkpoint exported
+from the current Pod world permit cost evaluation. Missing/stale records leave
+CostEvaluated=false, not a zero-valued loss estimate. Recovery data defaults to
+one-hour freshness and is never refreshed merely by reading it.
+Twasted=(current common step - checkpoint common step)*current iteration seconds.
+Trecover is observed transition-request-to-verified-all-rank-progress latency.
+It includes orchestration/preparation; it is a live operational proxy, not a
+measurement of sudden-preemption downtime or CRIU restore alone. No 1042-second
+simulation coefficient or another Run's measurements are injected.
+Group L=N*(Twasted*Spot price + Trecover*OD price)/3600.
+Cost trigger: P*L > N*OD price*onDemandSeconds/3600.
+Either throughput or cost trigger selects the whole group OD.
+
+Lifecycle
+OD residence defaults to 3600 seconds from first verified learning progress or
+verified target-group progress. An in-flight replacement is immutable/serialized.
+Planned whole-group replacement requires adequate authorized headroom (4 active
+ranks need room for 4 replacement VMs). Insufficient headroom blocks replacement
+rather than silently performing a partial switch. Existing preemption/failover
+handling still preserves verified recovery and fencing boundaries.
+Checkpoint interval keeps the existing synchronous adaptive cost formula. Its
+Spot-count hazard assumption is separate from this VM selection rule.
+
+Example fields (submit as part of a reviewed TrainingRun, not a standalone CR):
+resourcePolicy:
+  method: desai-group-v2
+  alpha: 0.8
+  minOnDemand: 0
+  forecastSeconds: 3600
+  onDemandSeconds: 3600
+  recoveryMaxAgeSeconds: 3600
+
+Publishing
+scripts/build-v7.sh builds eight controller/agent images with Buildah, exports
+only committed sources, and publishes component-v7.0 tags. The v7.0 tag aliases
+the TrainingRun controller. Use recorded immutable digests for deployments and
+TRAINING_GATE_IMAGE. Other repositories' provisioner/restore images are unchanged.
+
+Validation and deployment evidence is recorded under
+/home/ubuntu/graduate/Final/v7_release_20261203.

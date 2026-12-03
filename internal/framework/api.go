@@ -71,13 +71,15 @@ func (f FailoverSpec) limits() (time.Duration, int64) {
 	return time.Duration(grace) * time.Second, restarts
 }
 
-// ResourcePolicySpec defaults to paper-eq6-7; group-risk-v1 is explicit opt-in. It is part of
+// ResourcePolicySpec defaults to desai-group-v2; prior methods remain explicit. It is part of
 // the training request, not a replacement for Karmada placement policy.
 type ResourcePolicySpec struct {
-	Method      string             `json:"method,omitempty"`
-	GroupRisk   *p.GroupRiskPolicy `json:"groupRisk,omitempty"`
-	Alpha       *float64           `json:"alpha,omitempty"`
-	MinOnDemand int64              `json:"minOnDemand,omitempty"`
+	OnDemandSeconds       int64              `json:"onDemandSeconds,omitempty"`
+	RecoveryMaxAgeSeconds int64              `json:"recoveryMaxAgeSeconds,omitempty"`
+	Method                string             `json:"method,omitempty"`
+	GroupRisk             *p.GroupRiskPolicy `json:"groupRisk,omitempty"`
+	Alpha                 *float64           `json:"alpha,omitempty"`
+	MinOnDemand           int64              `json:"minOnDemand,omitempty"`
 	// Explicit composition controls allocation only, never interruption recovery.
 	FixedOnDemand   *int64 `json:"fixedOnDemand,omitempty"`
 	ForecastSeconds int64  `json:"forecastSeconds,omitempty"`
@@ -85,21 +87,41 @@ type ResourcePolicySpec struct {
 
 func (s ResourcePolicySpec) method() string {
 	if s.Method == "" {
-		return "paper-eq6-7"
+		return p.DesaiGroupMethod
 	}
 	return s.Method
 }
 
 func (s ResourcePolicySpec) validateMethod(world int64) error {
 	method := s.method()
-	if method != "paper-eq6-7" && method != p.GroupRiskMethod {
+	if method != "paper-eq6-7" && method != p.GroupRiskMethod && method != p.DesaiGroupMethod {
 		return fmt.Errorf("unsupported resourcePolicy.method")
 	}
 	horizon := s.ForecastSeconds
 	if horizon == 0 {
 		horizon = p.DefaultForecastHorizonSeconds
 	}
-	return p.ValidateFixedComposition(p.PolicyInput{VMPolicyMethod: method, GroupRisk: s.GroupRisk, TargetWorkers: world, MinOnDemand: s.MinOnDemand, FixedOnDemand: s.FixedOnDemand, ForecastSeconds: horizon})
+	if s.OnDemandSeconds < 0 || s.OnDemandSeconds > 86400 || s.RecoveryMaxAgeSeconds < 0 || s.RecoveryMaxAgeSeconds > 86400 {
+		return fmt.Errorf("invalid OD residence or recovery freshness")
+	}
+	alpha := p.DefaultAlpha
+	if s.Alpha != nil {
+		alpha = *s.Alpha
+	}
+	return p.ValidateFixedComposition(p.PolicyInput{VMPolicyMethod: method, GroupRisk: s.GroupRisk, Alpha: alpha, TargetWorkers: world, MinOnDemand: s.MinOnDemand, FixedOnDemand: s.FixedOnDemand, ForecastSeconds: horizon})
+}
+
+func (s ResourcePolicySpec) residenceSeconds() int64 {
+	if s.OnDemandSeconds == 0 {
+		return 3600
+	}
+	return s.OnDemandSeconds
+}
+func (s ResourcePolicySpec) recoveryMaxAge() int64 {
+	if s.RecoveryMaxAgeSeconds == 0 {
+		return 3600
+	}
+	return s.RecoveryMaxAgeSeconds
 }
 
 type CloudSpec struct {
