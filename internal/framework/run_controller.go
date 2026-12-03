@@ -47,7 +47,7 @@ func (r *RunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	status["observedGeneration"], status["observedAt"] = run.GetGeneration(), stamp(r.now())
 	report := func(phase, message string) (ctrl.Result, error) {
 		status["phase"], status["message"] = phase, message
-		return ctrl.Result{RequeueAfter: 5 * time.Second}, resource.SetStatus(ctx, r.Client, run, status)
+		return ctrl.Result{RequeueAfter: 5 * time.Second}, setRunStatus(ctx, r.Client, run, status)
 	}
 	var s RunSpec
 	if err := decodeSpec(run, &s); err != nil {

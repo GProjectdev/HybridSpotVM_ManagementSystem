@@ -1,0 +1,24 @@
+v7.0.1 — TrainingRun status publication under checkpoint heartbeats
+
+A live four-rank verification on 2026-12-03 exposed repeated HTTP 409 conflicts:
+the member runtime reported healthy all-rank progress, while the Run status
+remained AwaitingTrainingProgress. CheckpointCoordinator updated its independent
+status.checkpoint heartbeat during the longer Run reconciliation. Rejecting the
+entire stale resourceVersion repeatedly prevented publication of Running.
+
+The Run controller now reads current state before publishing and uses bounded
+optimistic retries. Only the independently owned status.checkpoint field may
+change during that reconciliation; its latest value is preserved. Changed UID,
+spec, generation, deletion or Run-owned status requires a fresh reconciliation.
+The resourceVersion precondition remains active on the final patch.
+
+The risk selection equations, alpha, OD residence, execution gates, checkpoint
+ownership, source fencing and verified restoration criteria are unchanged.
+Only the training-run-controller needs the v7.0.1 image. Other v7.0 component
+digests and historical measurement manifests remain unchanged.
+
+Tests cover a checkpoint update between observation and publication, a second
+race during the patch, preservation of the latest checkpoint receipt, and
+rejection of stale decisions after spec/generation/UID/owned-status/deletion
+changes. Detailed live evidence and final validation disposition are stored in
+/home/ubuntu/graduate/Final/v7_live_validation_20261203 and its retry directory.
