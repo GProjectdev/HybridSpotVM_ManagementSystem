@@ -29,6 +29,32 @@ func inputFixture() *unstructured.Unstructured {
 	o.Object["spec"] = map[string]interface{}{"provider": "AWS", "region": "ap-northeast-2", "availabilityZone": "ap-northeast-2c", "instanceType": "g5.2xlarge", "staticLambdaPerHour": 0.1, "pollSeconds": int64(30), "pricing": map[string]interface{}{"source": "aws", "pollSeconds": int64(60), "maxAgeSeconds": int64(120)}}
 	return o
 }
+func TestReadinessUsesCompletionTime(t *testing.T) {
+	for _, delay := range []time.Duration{0, time.Minute} {
+		t.Run(delay.String(), func(t *testing.T) {
+			o := inputFixture()
+			c := fake.NewClientBuilder().WithStatusSubresource(o).WithObjects(o).Build()
+			now := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
+			r := &Reconciler{Client: c, Clock: func() time.Time {
+				now = now.Add(time.Microsecond)
+				return now
+			}, PriceFetcher: func(_ context.Context, target PriceTarget, at time.Time) (PriceQuote, error) {
+				now = now.Add(delay)
+				return PriceQuote{Target: target, Spot: .7, OnDemand: 1.5, ObservedAt: at}, nil
+			}}
+			ctx := context.Background()
+			if _, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(o)}); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.Get(ctx, client.ObjectKeyFromObject(o), o); err != nil {
+				t.Fatal(err)
+			}
+			if inputBool(o, "status", "ready") != (delay == 0) {
+				t.Fatal("wrong completion-time freshness", o.Object)
+			}
+		})
+	}
+}
 func TestIndependentPriceExpiryRestartAndGeneration(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)

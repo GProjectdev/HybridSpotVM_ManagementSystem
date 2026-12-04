@@ -63,7 +63,6 @@ func (r *Reconciler) reconcileInputs(ctx context.Context, obj *unstructured.Unst
 	}
 	// Fail closed on failed risk reads, but retain the last evidence for diagnosis.
 	riskOK, _ := status["riskLastAttemptSucceeded"].(bool)
-	status["ready"] = riskOK && fresh(status, now)
 	poll := spec.Poll
 	if resource.String(obj, "spec", "pricing", "source") == "aws" {
 		pp := secondsDuration(obj, 15*time.Minute, "spec", "pricing", "pollSeconds")
@@ -94,9 +93,12 @@ func (r *Reconciler) reconcileInputs(ctx context.Context, obj *unstructured.Unst
 					"source": "aws-api", "currency": "USD", "unit": "Hrs", "target": toMap(target), "evidence": quote.Evidence}
 			}
 		}
-		prices["ready"] = fresh(prices, now) && sameTarget(prices["target"], priceTarget(obj))
+		prices["ready"] = fresh(prices, r.now()) && sameTarget(prices["target"], priceTarget(obj))
 		status["prices"] = prices
 	}
+	// Collection records timestamps after reconciliation starts. Evaluate at
+	// completion, also accounting for time spent fetching prices.
+	status["ready"] = riskOK && fresh(status, r.now())
 	if err := resource.SetStatus(ctx, r.Client, obj, status); err != nil {
 		return ctrl.Result{}, err
 	}
