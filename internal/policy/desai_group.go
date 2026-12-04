@@ -89,6 +89,7 @@ func decideDesaiGroup(in PolicyInput, rt RuntimeSnapshot, risk RiskSnapshot, now
 		d.Reason, d.VMPolicyStage = "fixed_worker_composition", "StaticCompositionControl"
 	}
 	d.OnDemandWorkers = in.TargetWorkers - d.SpotWorkers
+	in.Checkpoint.GroupHazard = true
 	d.CheckpointIntervalSeconds, d.IntervalCostEvaluated, d.IntervalSource = CheckpointIntervalDecision(in.Checkpoint, risk, rt, d.SpotWorkers, now)
 	return d
 }

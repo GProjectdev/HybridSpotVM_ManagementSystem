@@ -44,9 +44,10 @@ var spotRiskProfileGVK = schema.GroupVersionKind{
 
 type Reconciler struct {
 	client.Client
-	APIReader  client.Reader
-	HTTPClient *http.Client
-	Clock      func() time.Time
+	APIReader    client.Reader
+	HTTPClient   *http.Client
+	Clock        func() time.Time
+	PriceFetcher func(context.Context, PriceTarget, time.Time) (PriceQuote, error)
 }
 
 type profileSpec struct {
@@ -106,47 +107,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 		return ctrl.Result{}, nil
 	}
 
-	poll := parseSpec(obj).Poll
-	if poll <= 0 {
-		poll = defaultPoll
-	}
-
-	risk, err := r.collect(ctx, obj)
-	if err != nil {
-		status := map[string]interface{}{
-			"observedGeneration": obj.GetGeneration(),
-			"ready":              false,
-			"error":              sanitizeStatusError(err),
-		}
-		if setErr := resource.SetStatus(ctx, r.Client, obj, status); setErr != nil {
-			return ctrl.Result{}, setErr
-		}
-		return ctrl.Result{RequeueAfter: poll}, nil
-	}
-
-	status := map[string]interface{}{
-		"observedGeneration": obj.GetGeneration(),
-		"lambdaPerHour":      risk.LambdaPerHour,
-		"observedAt":         resource.Timestamp(risk.ObservedAt),
-		"validUntil":         resource.Timestamp(risk.ValidUntil),
-		"ready":              true,
-		"source":             risk.Source,
-	}
-	prices := map[string]interface{}{}
-	if risk.SpotPricePerHour != nil {
-		prices["spotPricePerHour"] = *risk.SpotPricePerHour
-	}
-	if risk.OnDemandPricePerHour != nil {
-		prices["onDemandPricePerHour"] = *risk.OnDemandPricePerHour
-	}
-	if len(prices) > 0 {
-		status["prices"] = prices
-	}
-
-	if err := resource.SetStatus(ctx, r.Client, obj, status); err != nil {
-		return ctrl.Result{}, err
-	}
-	return ctrl.Result{RequeueAfter: poll}, nil
+	return r.reconcileInputs(ctx, obj)
 }
 
 func (r *Reconciler) collect(ctx context.Context, obj *unstructured.Unstructured) (normalizedRisk, error) {

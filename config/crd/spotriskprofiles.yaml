@@ -30,6 +30,63 @@ spec:
           spec:
             type: object
             properties:
+              collection:
+                type: object
+                required: [endpoint, datasetKey, minSamples, minHistorySeconds, credentialSecretRef]
+                properties:
+                  endpoint:
+                    type: string
+                    pattern: ^https://
+                  datasetKey:
+                    type: string
+                    pattern: '^[a-zA-Z0-9_-]{1,80}$'
+                  minSamples:
+                    type: integer
+                    format: int64
+                    minimum: 2
+                    maximum: 1000000
+                  minHistorySeconds:
+                    type: integer
+                    format: int64
+                    minimum: 1
+                    maximum: 31622400
+                  maxSampleAgeSeconds:
+                    type: integer
+                    format: int64
+                    minimum: 1
+                    default: 3600
+                  credentialSecretRef:
+                    type: object
+                    required: [name]
+                    properties:
+                      name:
+                        type: string
+                        minLength: 1
+                      key:
+                        type: string
+                        default: token
+              pricing:
+                type: object
+                required: [source]
+                properties:
+                  source:
+                    type: string
+                    enum: [aws]
+                  pollSeconds:
+                    type: integer
+                    format: int64
+                    minimum: 30
+                    maximum: 86400
+                    default: 900
+                  maxAgeSeconds:
+                    type: integer
+                    format: int64
+                    minimum: 30
+                    maximum: 86400
+                    default: 3600
+                x-kubernetes-validations:
+                - rule: '!has(self.pollSeconds) || !has(self.maxAgeSeconds) || self.maxAgeSeconds >= self.pollSeconds'
+                  message: price max age must cover the polling interval
               endpoint:
                 type: string
                 pattern: ^https://
@@ -113,11 +170,23 @@ spec:
               instanceType:
                 type: string
             x-kubernetes-validations:
+            - rule: '!has(self.collection) || has(self.paperEstimator) || has(self.endpoint)'
+              message: collection requires an external risk estimator endpoint
+            - rule: '!(has(self.pricing) || has(self.collection)) || (has(self.provider) && self.provider == "AWS" && has(self.region) && has(self.availabilityZone) && has(self.instanceType))'
+              message: AWS collection/pricing requires a complete market target
             - rule: '(has(self.endpoint) ? 1 : 0) + (has(self.staticLambdaPerHour) ? 1 : 0) + (has(self.trace) ? 1 : 0) + (has(self.paperEstimator) ? 1 : 0) == 1'
               message: set exactly one of endpoint, staticLambdaPerHour, trace, or paperEstimator
           status:
             type: object
             properties:
+              riskLastAttemptAt:
+                type: string
+                format: date-time
+              riskLastAttemptSucceeded:
+                type: boolean
+              collection:
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
               observedGeneration:
                 type: integer
                 format: int64
@@ -142,6 +211,7 @@ spec:
                 type: string
               prices:
                 type: object
+                x-kubernetes-preserve-unknown-fields: true
                 properties:
                   spotPricePerHour:
                     type: number

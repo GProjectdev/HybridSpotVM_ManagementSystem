@@ -2,6 +2,7 @@ package framework
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -46,7 +47,7 @@ func (r *FrameworkCheckpointReconciler) cloudInterval(ctx context.Context, run, 
 			spot++
 		}
 	}
-	cp := p.CheckpointPolicy{Resume: true, MinIntervalSeconds: 1, MaxIntervalSeconds: min(s.CheckpointSeconds, MaximumCheckpointSeconds)}
+	cp := p.CheckpointPolicy{GroupHazard: s.ResourcePolicy.method() == p.DesaiGroupMethod, Resume: true, MinIntervalSeconds: 1, MaxIntervalSeconds: min(s.CheckpointSeconds, MaximumCheckpointSeconds)}
 	reader, err := r.Members(o.SelectedCluster)
 	if err != nil {
 		return 0, nil, err
@@ -63,17 +64,25 @@ func (r *FrameworkCheckpointReconciler) cloudInterval(ctx context.Context, run, 
 		meta["intervalSource"] = "user-interval-no-spot"
 		return cp.MaxIntervalSeconds, meta, nil
 	}
-	d, receipt, err := initialCloudDecision(ctx, r.Client, run, s, r.now)
-	if err != nil {
-		// Unknown risk never means zero and must not disable periodic saving.
-		// Reuse the established policy's explicitly labelled unknown-risk fallback.
-		fallback := p.DecideAt(p.PolicyInput{TargetWorkers: s.WorldSize, Checkpoint: cp}, o.Runtime, p.RiskSnapshot{}, now)
+	riskObject := p.NewObject("SpotRiskProfile")
+	err = r.Get(ctx, key(run.GetNamespace(), s.Cloud.RiskProfileRef), riskObject)
+	risk := p.ReadRiskStatus(riskObject)
+	at, timeErr := time.Parse(time.RFC3339Nano, risk.ObservedAt)
+	// Compare profile identity with the immutable Capacity template, without
+	// invoking VM policy or checking price readiness.
+	var template map[string]interface{}
+	templateErr := json.Unmarshal([]byte(str(cap, "status", "templateJSON")), &template)
+	expected := &unstructured.Unstructured{Object: map[string]interface{}{"spec": template}}
+	marketOK := templateErr == nil && risk.Provider == "AWS" && risk.Region != "" && risk.Region == str(expected, "spec", "region") && risk.AvailabilityZone != "" && risk.AvailabilityZone == str(expected, "spec", "awsConfig", "availabilityZone") && risk.InstanceType != "" && risk.InstanceType == str(expected, "spec", "instanceType")
+	now = r.now()
+	if err != nil || timeErr != nil || at.After(now) || !marketOK || riskObject.GetUID() == "" || !riskObject.GetDeletionTimestamp().IsZero() || !p.RiskFreshForPolicy(p.PolicyInput{}, risk, now) {
 		meta["intervalSource"] = "risk-unavailable-conservative-fallback"
-		meta["riskError"] = err.Error()
-		return fallback.CheckpointIntervalSeconds, meta, nil
+		meta["riskError"] = "fresh matching risk evidence unavailable; prices are independent"
+		return min(int64(60), cp.MaxIntervalSeconds), meta, nil
 	}
-	interval, evaluated, source := p.CheckpointIntervalDecision(cp, p.RiskSnapshot{Ready: true, LambdaPerHour: d.LambdaPerHour}, o.Runtime, spot, now)
-	meta["riskEvidence"], meta["intervalSource"], meta["intervalCostEvaluated"] = receipt, source, evaluated
+	interval, evaluated, source := p.CheckpointIntervalDecision(cp, risk, o.Runtime, spot, now)
+	meta["riskEvidence"] = map[string]interface{}{"riskUID": string(riskObject.GetUID()), "riskResourceVersion": riskObject.GetResourceVersion(), "lambdaPerHour": risk.LambdaPerHour, "groupHazard": cp.GroupHazard}
+	meta["intervalSource"], meta["intervalCostEvaluated"] = source, evaluated
 	interval, err = CheckpointInterval(s.CheckpointSeconds, interval, true, true)
 	return interval, meta, err
 }

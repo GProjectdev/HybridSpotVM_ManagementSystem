@@ -1,0 +1,9 @@
+[Unit]
+Description=Bounded availability probe worker (requires operator contract)
+After=network-online.target
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/hybrid-training/tools/availability
+ExecStart=/opt/availability-venv/bin/python service.py worker --config /etc/availability-collection/service.json
+TimeoutStartSec=infinity
+TimeoutStopSec=60

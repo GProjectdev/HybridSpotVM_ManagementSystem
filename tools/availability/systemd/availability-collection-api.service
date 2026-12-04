@@ -1,0 +1,10 @@
+[Unit]
+Description=Authenticated availability collection request API
+After=network-online.target
+[Service]
+WorkingDirectory=/opt/hybrid-training/tools/availability
+ExecStart=/opt/availability-venv/bin/python service.py serve --config /etc/availability-collection/service.json --host 0.0.0.0 --cert /etc/availability-collection/tls.crt --key /etc/availability-collection/tls.key --token-file /etc/availability-collection/token
+Restart=on-failure
+UMask=0077
+[Install]
+WantedBy=multi-user.target

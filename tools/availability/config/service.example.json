@@ -1,0 +1,9 @@
+{
+  "stateDir": "/var/lib/availability-collection",
+  "datasets": {
+    "seoul-g5": {
+      "configFile": "/etc/availability-collection/probe.json",
+      "approvalFile": "/etc/availability-collection/approval.json"
+    }
+  }
+}

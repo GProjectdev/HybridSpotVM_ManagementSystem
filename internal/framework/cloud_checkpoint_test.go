@@ -17,6 +17,7 @@ func TestCloudCheckpointUsesActualSpotAndNeverDisablesOnMissingRisk(t *testing.T
 			cap := named("TrainingCapacity", run.GetNamespace(), initialCapacityName(run))
 			cap.SetUID("cap-uid")
 			setOwner(cap, run)
+			_ = unstructured.SetNestedField(cap.Object, cm.Data["nodeProvisionSpec.json"], "status", "templateJSON")
 			cap.Object["spec"] = encode(CapacitySpec{RunRef: ObjectRef{Name: run.GetName(), UID: string(run.GetUID())}, Allocations: []Allocation{{Name: "worker", Market: "spot", State: "Retain"}}})
 			_ = unstructured.SetNestedField(run.Object, "cap-uid", "status", "initialCapacityUID")
 			_ = unstructured.SetNestedField(risk.Object, 1.0, "status", "lambdaPerHour")
@@ -58,5 +59,28 @@ func TestCloudCheckpointUsesActualSpotAndNeverDisablesOnMissingRisk(t *testing.T
 				t.Fatal(evidence)
 			}
 		})
+	}
+}
+
+func TestCheckpointRiskIndependentOfExpiredPrices(t *testing.T) {
+	run, s, cm, risk, now := cloudPolicyFixture()
+	s.ResourcePolicy.Method = p.DesaiGroupMethod
+	_, work := initialObjects("Execute")
+	cap := named("TrainingCapacity", run.GetNamespace(), initialCapacityName(run))
+	cap.SetUID("cap-uid")
+	setOwner(cap, run)
+	cap.Object["spec"] = encode(CapacitySpec{RunRef: ObjectRef{Name: run.GetName(), UID: string(run.GetUID())}, Allocations: []Allocation{{Name: "worker", Market: "spot", State: "Retain"}}})
+	_ = unstructured.SetNestedField(cap.Object, cm.Data["nodeProvisionSpec.json"], "status", "templateJSON")
+	_ = unstructured.SetNestedField(run.Object, "cap-uid", "status", "initialCapacityUID")
+	_ = unstructured.SetNestedField(risk.Object, "aws", "spec", "pricing", "source")
+	_ = unstructured.SetNestedField(risk.Object, false, "status", "prices", "ready")
+	c := frameworkClient(run, work, cm, risk, cap)
+	r := &FrameworkCheckpointReconciler{Client: c, Now: func() time.Time { return now }, Members: func(string) (client.Reader, error) { return c, nil }}
+	interval, ev, err := r.cloudInterval(context.Background(), run, work, p.NewObject("FluidCRMigration"), s, WorkloadObservation{SelectedCluster: "aws1"}, now)
+	if err != nil || interval != s.CheckpointSeconds || ev["intervalSource"] != "user-interval-awaiting-checkpoint-measurement" {
+		t.Fatal(interval, ev, err)
+	}
+	if _, _, err := initialCloudDecision(context.Background(), c, run, s, func() time.Time { return now }); err == nil {
+		t.Fatal("expired prices allowed capacity")
 	}
 }

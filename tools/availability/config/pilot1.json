@@ -1,0 +1,32 @@
+{
+  "schema": "seoul-g5-probe-v1-stage-A",
+  "profile": "default",
+  "account_id": "000000000000",
+  "region": "ap-northeast-2",
+  "az": "ap-northeast-2c",
+  "az_id": "apne2-az3",
+  "instance_type": "g5.2xlarge",
+  "vcpu": 8,
+  "quota_vcpu": 32,
+  "quota_source": "researcher-confirmed; GetServiceQuota AccessDenied",
+  "ami": "ami-00000000000000000",
+  "ami_owner": "000000000000",
+  "subnet": "subnet-00000000000000000",
+  "security_group": "sg-00000000000000000",
+  "count": 1,
+  "interval_seconds": 600,
+  "grid_tolerance_seconds": 30,
+  "poll_seconds": 5,
+  "running_timeout_seconds": 300,
+  "cleanup_reserve_seconds": 600,
+  "price_limit_usd_hour": 1.5,
+  "cost_ceiling_per_instance_hour": 2.0,
+  "min_log_free_gib": 5,
+  "gp3_usd_gib_month": 0.0912,
+  "root_gib": 8,
+  "public_ipv4": false,
+  "kubeconfigs": [
+    "/operator/karmada.config",
+    "/operator/aws.config"
+  ]
+}

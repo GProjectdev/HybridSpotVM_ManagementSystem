@@ -45,6 +45,7 @@ func TestCheckpointSelectionModesAndSafetyCap(t *testing.T) {
 	cap := named("TrainingCapacity", run.GetNamespace(), initialCapacityName(run))
 	cap.SetUID("cap-uid")
 	setOwner(cap, run)
+	_ = unstructured.SetNestedField(cap.Object, cm.Data["nodeProvisionSpec.json"], "status", "templateJSON")
 	cap.Object["spec"] = encode(CapacitySpec{RunRef: ObjectRef{Name: run.GetName(), UID: string(run.GetUID())}, Allocations: []Allocation{{Name: "worker", Market: "spot", State: "Retain"}}})
 	_ = unstructured.SetNestedField(run.Object, "cap-uid", "status", "initialCapacityUID")
 	_ = unstructured.SetNestedField(risk.Object, 1.0, "status", "lambdaPerHour")
