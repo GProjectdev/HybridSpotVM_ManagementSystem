@@ -22,17 +22,18 @@ import (
 )
 
 type RuntimeObservation struct {
-	Completion           *CompletionObservation `json:"completion,omitempty"`
-	GlobalStep           int64                  `json:"globalStep"`
-	CheckpointID         string                 `json:"checkpointID"`
-	Rank                 int64                  `json:"rank"`
-	WorldSize            int64                  `json:"worldSize"`
-	ObservedAt           string                 `json:"observedAt"`
-	State                string                 `json:"state"`
-	IterationTimeSeconds *float64               `json:"iterationTimeSeconds,omitempty"`
-	IterationMeasurement *IterationMeasurement  `json:"iterationMeasurement,omitempty"`
-	WorkerSession        string                 `json:"workerSession,omitempty"`
-	SurvivorResume       map[string]interface{} `json:"survivorResume,omitempty"`
+	CheckpointProgress   *CheckpointProgressObservation `json:"checkpointProgress,omitempty"`
+	Completion           *CompletionObservation         `json:"completion,omitempty"`
+	GlobalStep           int64                          `json:"globalStep"`
+	CheckpointID         string                         `json:"checkpointID"`
+	Rank                 int64                          `json:"rank"`
+	WorldSize            int64                          `json:"worldSize"`
+	ObservedAt           string                         `json:"observedAt"`
+	State                string                         `json:"state"`
+	IterationTimeSeconds *float64                       `json:"iterationTimeSeconds,omitempty"`
+	IterationMeasurement *IterationMeasurement          `json:"iterationMeasurement,omitempty"`
+	WorkerSession        string                         `json:"workerSession,omitempty"`
+	SurvivorResume       map[string]interface{}         `json:"survivorResume,omitempty"`
 }
 type CompletionObservation struct {
 	PodUID     string `json:"podUID"`
@@ -149,6 +150,7 @@ func (r *RuntimeReconciler) collect(ctx context.Context, ns, name, originUID str
 	seen := map[int64]bool{}
 	samples := []interface{}{}
 	timings := []RuntimeObservation{}
+	progress := []CheckpointProgressObservation{}
 	var minStep int64
 	var checkpoint string
 	completedRanks := int64(0)
@@ -243,6 +245,9 @@ func (r *RuntimeReconciler) collect(ctx context.Context, ns, name, originUID str
 			}
 		}
 		seen[sample.Rank] = true
+		if validCheckpointProgress(sample, effectiveCheckpoint, pod, time.Now()) {
+			progress = append(progress, *sample.CheckpointProgress)
+		}
 		entry := map[string]interface{}{"name": pod.Name, "uid": string(pod.UID), "rank": sample.Rank, "nodeName": pod.Spec.NodeName, "globalStep": sample.GlobalStep, "checkpointID": sample.CheckpointID, "observedAt": sample.ObservedAt}
 		if sample.SurvivorResume != nil {
 			entry["survivorResume"] = sample.SurvivorResume
@@ -294,6 +299,7 @@ func (r *RuntimeReconciler) collect(ctx context.Context, ns, name, originUID str
 			}
 		}
 	}
+	aggregateCheckpointProgress(status, progress, expected)
 	aggregateIterationTiming(status, timings, time.Now())
 	return nil
 }

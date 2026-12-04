@@ -84,3 +84,34 @@ func TestDesaiGroupFixedOverrideAndRequiredFloor(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestDesaiGroupPriceInputs(t *testing.T) {
+	now := time.Now().UTC()
+	in := PolicyInput{VMPolicyMethod: DesaiGroupMethod, TargetWorkers: 4, Alpha: .8, ForecastSeconds: 3600}
+	for _, tc := range []struct {
+		name     string
+		spot, od float64
+		wantSpot int64
+		blocked  bool
+	}{
+		{"discount", .2, 1, 4, false}, {"equal", 1, 1, 0, false}, {"premium", 1.2, 1, 0, false}, {"missing-spot", 0, 1, 0, true}, {"missing-od", .2, 0, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := DecideAt(in, RuntimeSnapshot{}, RiskSnapshot{Ready: true, LambdaPerHour: .1, SpotPricePerHour: tc.spot, OnDemandPricePerHour: tc.od}, now)
+			if d.ProvisioningBlocked != tc.blocked || d.CostEvaluated || (!tc.blocked && (!d.PriceEvaluated || d.SpotWorkers != tc.wantSpot)) {
+				t.Fatal(d)
+			}
+		})
+	}
+	// Hold risk/recovery constant. Price ratio alone crosses the loss threshold.
+	in.GroupEconomics = GroupEconomics{Ready: true, WastedSeconds: 50000, RecoverySeconds: 100, ObservedAt: now.Format(time.RFC3339Nano), Source: "test-verified", MaxAgeSeconds: 3600}
+	for _, tc := range []struct {
+		spot, od float64
+		cost     bool
+	}{{.2, 1, false}, {.9, 1, true}, {9, 10, true}, {.9, 5, false}} {
+		d := DecideAt(in, RuntimeSnapshot{}, RiskSnapshot{Ready: true, LambdaPerHour: .1, SpotPricePerHour: tc.spot, OnDemandPricePerHour: tc.od}, now)
+		if !d.CostEvaluated || d.DesaiGroup.CostTriggered != tc.cost || d.DesaiGroup.ThroughputTriggered || (d.SpotWorkers == 0) != tc.cost {
+			t.Fatal(d)
+		}
+	}
+}
