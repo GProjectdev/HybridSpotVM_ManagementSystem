@@ -20,6 +20,7 @@ Karmada가 관리하는 Kubernetes Member Cluster에서 온프레미스를 우�
 ## 먼저 읽을 문서
 
 - [전체 문서 목차와 보관 문서](docs/README.ko.md)
+- [컴포넌트·CRD와 제어 흐름](docs/reference/components-and-crds.ko.md)
 
 - **[한국어 전체 사용 안내](docs/usage/system-guide.ko.md)**:
   구조, 의존 기능, 리포지토리 설정, 사용자 리소스, Workflow, 상태 확인과 커스터마이즈.
