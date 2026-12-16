@@ -98,7 +98,7 @@ All project resources below are namespaced. The five primary framework kinds use
 | SpotRiskProfile | User / operator | Karmada | Risk/pricing input configuration and observed evidence |
 | TrainingCapacity | Run Controller | Karmada | Owned cloud allocation intent |
 | TrainingTransition | Run Controller | Karmada | One immutable replacement/recovery operation |
-| TrainingRuntime | Run Controller | Karmada → selected member | Observed all-rank state |
+| TrainingRuntime | Run initially; Transition during an owned transition | Karmada → selected member | Observed all-rank state |
 | NodeProvision | Capacity Controller | Karmada → cloud member | One VM lifecycle |
 | NodeProvisionNetConfig | Operator | Provisioning member | Network/join/software configuration |
 | FluidCRMigration | Coordinator, Transition or member checkpoint engine | Karmada / member, according to role | Schedule, one checkpoint round, or retained archive evidence |
@@ -201,12 +201,12 @@ Run persists this object before target additions are applied to Capacity. It bin
 | mode | PlannedReplacement, Preemption or Failover. |
 | sourceCluster / targetCluster / capacityRef | Exact source, approved cloud target and UID-bound Capacity. |
 | sourcePods[] | One rank/podName/podUID/nodeName entry per rank; cloud sources also carry nodeProvisionRef name/UID/instanceID. |
-| targetAllocations[] / addedAllocations[] / retireAllocations[] | Final target set, additive new Prepare entries, and old entries to retire after verification. Run consumes these intents. |
+| targetAllocations[] / addedAllocations[] / retireAllocations[] | Final target set, additive new Prepare entries, and old entries to retire after verification. Transition applies these intents after the UID-bound handoff. |
 | triggerID / emergencyDeadline | Deduplicated trigger identity and bounded emergency window for interruption/failure handling. |
 
 Transition checks exact target nodes, workload image/GPU/NFS preparation, and the source checkpoint boundary. PlannedReplacement requires a fresh checkpoint created after target preparation; it does not silently fall back to an old archive. Preemption/Failover can attempt bounded emergency checkpointing and later select a validated durable fallback when necessary.
 
-Useful status fields: phase/message/observedGeneration/observedAt, targetReadyAt, checkpointSelection, checkpointRef, restoreRequestUID and completedAt. Representative phases include PreparingTarget, CheckpointRequired, Restoring, Prepared, AwaitingTrainingProgress, RetiringSource and Completed. Prepared permits the Run controller to consider release; it is not completed recovery. Completed additionally requires Run-verified progress and required source cleanup.
+Useful status fields: phase/message/observedGeneration/observedAt, targetReadyAt, checkpointSelection, checkpointRef, restoreRequestUID and completedAt. Representative phases include PreparingTarget, CheckpointRequired, Restoring, Prepared, AwaitingTrainingProgress, RetiringSource and Completed. Prepared provides evidence for Transition to consider target execution permission; it is not completed recovery. Completed additionally requires Transition-verified progress and required source cleanup.
 
 Source: [Transition schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/config/framework/trainingtransitions.yaml) · [immutable identity contract](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_contract.go) · [Transition controller](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_controller.go) · [Transition execution actuator](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_execution.go)
 

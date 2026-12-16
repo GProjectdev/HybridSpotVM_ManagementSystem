@@ -2,10 +2,10 @@
 
 [English](README.md) | [한국어](README.ko.md)
 
-Start with the current **TrainingRun** guides. The implementation branches and
-pinned dependency commits are recorded in [usage/versions.json](usage/versions.json).
-Documentation on `main` also describes reviewed feature-branch code; it does not
-mean that code has been merged into the default branch.
+Start with the current **TrainingRun** guides. The framework implementation is
+in **main / v8.0**. External dependency branches and pinned commits are recorded
+in [usage/versions.json](usage/versions.json); those repositories retain their
+separate release histories.
 
 ## Current usage
 
@@ -36,6 +36,9 @@ credential settings must be checked against the actual installation.
 
 ## Current release notes
 
+- [v8.0: Transition-owned orchestration](releases/v8.0.md)
+- [v8.0 validation scope and results](releases/v8.0-validation.md)
+
 - [v7.0: whole-group resource policy](releases/v7.0-policy-release.txt)
 - [v7.0.1: TrainingRun status publication](releases/v7.0.1-status-publication.txt)
 - [December 4: risk-data requests, pricing and checkpoint calculation](releases/workflow-update-20261204.txt)
@@ -57,5 +60,3 @@ Historical documents remain in their original language.
 Frozen experiment manifests, execution records and result data were not rewritten
 as part of this reorganization. Paths recorded in those artifacts describe their
 original layout; use the path map when locating the corresponding document now.
-
-- [v8.0: Transition orchestration / 전환 제어](releases/v8.0.md)

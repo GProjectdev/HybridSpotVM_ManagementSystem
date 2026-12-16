@@ -1,0 +1,15 @@
+{
+  "sourceCommit": "fcde0811cf278a3a06b7cb991cb475878f87543d",
+  "buildTool": "Buildah",
+  "releaseTag": "v8.0",
+  "images": {
+    "training-run-controller": "docker.io/jeongseungjun/hybrid-spot-vm-system@sha256:101daced324e2d86bc4644ba210add5f619015e99b790c46e7021346416e0488",
+    "training-capacity-controller": "docker.io/jeongseungjun/hybrid-spot-vm-system@sha256:53640312b4fa28f86d05724eb4394f2d6423476949717860133d36d4d75a90f0",
+    "training-transition-controller": "docker.io/jeongseungjun/hybrid-spot-vm-system@sha256:9ee30e104bc59ef8c17677d21eb509b5c80543595fdc8e57753b43d200c61514",
+    "training-run-checkpoint-coordinator": "docker.io/jeongseungjun/hybrid-spot-vm-system@sha256:8e264d48881aa3975442f94f8ab091ed09bbc40b841aa6999e4860467ae0adaf",
+    "public-cloud-vm-collector": "docker.io/jeongseungjun/hybrid-spot-vm-system@sha256:84842df7953cdca8a9ccab2f8a1eb272a41ae2e5fc6ae306f3fc502dadb0c126",
+    "training-runtime-controller": "docker.io/jeongseungjun/hybrid-spot-vm-system@sha256:c380b40abafbe26e6c6eb3b7b472ae31df3cfeb4cf446aebeaf8d91511a23d3c",
+    "training-execution-gate": "docker.io/jeongseungjun/hybrid-spot-vm-system@sha256:951ada5a21b059b73ebb34b7744522d5e340eb9e490afddb9896055baf51b7a5",
+    "spot-watcher": "docker.io/jeongseungjun/hybrid-spot-vm-system@sha256:b00a5d0f9183ae23f08b1a5571648f2814d308aeb39b0b461cefb864aa66009b"
+  }
+}

@@ -2,9 +2,9 @@
 
 [English](README.md) | [한국어](README.ko.md)
 
-현재 **TrainingRun** 사용 안내부터 읽는다. 구현 브랜치와 의존 시스템의 고정 커밋은
-[usage/versions.json](usage/versions.json)에 있다. `main`의 문서가 확인한 기능 브랜치를
-설명한다고 해서 해당 코드가 기본 브랜치에 병합되었다는 뜻은 아니다.
+현재 **TrainingRun** 사용 안내부터 읽는다. 프레임워크 구현은 **main / v8.0**에
+통합했다. 외부 의존 시스템의 브랜치·고정 커밋은
+[usage/versions.json](usage/versions.json)에 있으며 각 저장소의 릴리스 이력과 구분한다.
 
 ## 현재 사용 안내
 
@@ -33,6 +33,9 @@
 
 ## 현재 릴리스 변경 기록
 
+- [v8.0: Transition이 전환 전체 제어](releases/v8.0.ko.md)
+- [v8.0 검증 범위와 결과](releases/v8.0-validation.ko.md)
+
 - [v7.0: 전체 그룹 자원 정책](releases/v7.0-policy-release.txt)
 - [v7.0.1: TrainingRun 상태 보고](releases/v7.0.1-status-publication.txt)
 - [12월 4일: 위험 자료 요청·가격·Checkpoint 계산](releases/workflow-update-20261204.txt)
@@ -52,5 +55,3 @@ NodeRequest, Partial Restore, 이전 이미지나 대체된 실험을 설명할 
 
 이번 정리에서 동결된 실험 Manifest, 실행 기록과 결과 데이터는 수정하지 않았다.
 해당 기록에 있는 경로는 당시 구조이므로 현재 문서를 찾을 때에는 경로 대응표를 사용한다.
-
-- [v8.0: Transition orchestration / 전환 제어](releases/v8.0.ko.md)

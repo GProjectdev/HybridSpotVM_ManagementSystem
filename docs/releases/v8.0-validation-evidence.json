@@ -1,0 +1,103 @@
+{
+  "sourceCommit": "fcde0811cf278a3a06b7cb991cb475878f87543d",
+  "date": "2026-12-16",
+  "result": "PASS",
+  "scope": "Synthetic 2-rank g5.2xlarge On-Demand in ap-northeast-2c; controlled application fault and controlled OD worker termination",
+  "notVerifiedByThisRun": [
+    "Spot-to-On-Demand planned market replacement",
+    "Natural Spot interruption recovery",
+    "4-Rank workload",
+    "Whole member-cluster outage"
+  ],
+  "finishedUTC": "2026-12-16T04:36:40.742743+00:00",
+  "checks": [
+    {
+      "result": "PASS",
+      "utc": "2026-12-16T04:03:09.017780+00:00",
+      "kst": "2026-12-16T13:03:09.017780+09:00",
+      "sha256": "8639ad9d87cd689ee1b639a3cde1e038a7399742061c04b11d89e05a80d689ec",
+      "check": "Member1 training and durable checkpoint",
+      "evidenceFile": "onprem_checkpoint_verified.json"
+    },
+    {
+      "result": "PASS",
+      "utc": "2026-12-16T04:14:16.558433+00:00",
+      "kst": "2026-12-16T13:14:16.558433+09:00",
+      "sha256": "7da0de20218dfd26c41dfa6eb55db33d8de8599db4783d4714bafd215f936e97",
+      "check": "Failover with TrainingRun stopped",
+      "evidenceFile": "failover_verified_run_stopped.json"
+    },
+    {
+      "result": "PASS",
+      "utc": "2026-12-16T04:15:39.906254+00:00",
+      "kst": "2026-12-16T13:15:39.906254+09:00",
+      "sha256": "ed1d924eb158ec7cd36df0b68ed89c7378a2464f9ace61abbe0be41ce53fe36d",
+      "check": "Run control reclaimed and cloud checkpoint",
+      "evidenceFile": "initial_verified.json"
+    },
+    {
+      "result": "PASS",
+      "utc": "2026-12-16T04:17:49.443553+00:00",
+      "kst": "2026-12-16T13:17:49.443553+09:00",
+      "sha256": "c99a53097e945ca2869c8001a3083bad1e4cd72b31ed548c72aad950f15904f3",
+      "check": "Automatic intent after controlled OD node loss",
+      "evidenceFile": "node_loss_handoff.json"
+    },
+    {
+      "result": "PASS",
+      "utc": "2026-12-16T04:26:20.365391+00:00",
+      "kst": "2026-12-16T13:26:20.365391+09:00",
+      "sha256": "3220f5e2999a9ca458ee092d61e013fd8a77e5b96a2b073dcd68db96a9bfb590",
+      "check": "Replacement/restore with TrainingRun stopped",
+      "evidenceFile": "node_loss_replacement_verified_run_stopped.json"
+    },
+    {
+      "result": "PASS",
+      "utc": "2026-12-16T04:27:43.102118+00:00",
+      "kst": "2026-12-16T13:27:43.102118+09:00",
+      "sha256": "69ee205600ae07f4d2253add237184b0c59fe60279289c29898cdf0e17b94a65",
+      "check": "Run control reclaimed after replacement",
+      "evidenceFile": "replacement_resumed.json"
+    },
+    {
+      "result": "PASS",
+      "utc": "2026-12-16T04:27:56.335233+00:00",
+      "kst": "2026-12-16T13:27:56.335233+09:00",
+      "sha256": "f518f44f4a143d5d1ba60f510da0d64a6e04446155251f7ac999e5abd595766a",
+      "check": "Measured cost condition enabled",
+      "evidenceFile": "measured_economics_verified.json"
+    },
+    {
+      "result": "PASS",
+      "utc": "2026-12-16T04:29:16.289506+00:00",
+      "kst": "2026-12-16T13:29:16.289506+09:00",
+      "sha256": "2e6e1182477d258d0c7523064d358c638cf30e51408376c1c2f1dc2c0d393297",
+      "check": "OD minimum-residency stability",
+      "evidenceFile": "od_residence_stability_verified.json"
+    },
+    {
+      "result": "PASS",
+      "utc": "2026-12-16T04:35:56.010026+00:00",
+      "kst": "2026-12-16T13:35:56.010026+09:00",
+      "sha256": "1e9b145e31f74e96945f3ff541c244edb87a3750ec6d1540558ceabe126a9113",
+      "check": "All-rank completion and automatic retirement",
+      "evidenceFile": "completion_verified.json"
+    },
+    {
+      "result": "PASS",
+      "utc": "2026-12-16T04:36:17.029132+00:00",
+      "kst": "2026-12-16T13:36:17.029132+09:00",
+      "sha256": "5b6dbfd46b67a7af068a83220b303ddeba16308d2ceb9790471762a85fe74564",
+      "check": "Cloud/Kubernetes cleanup",
+      "evidenceFile": "cleanup_verified.json"
+    },
+    {
+      "result": "PASS",
+      "utc": "2026-12-16T04:36:40.721806+00:00",
+      "kst": "2026-12-16T13:36:40.721806+09:00",
+      "sha256": "a0623a376154023da8b09b55743165d070cbb8cb272c03251b75b419e11babdb",
+      "check": "Owned key-pair cleanup",
+      "evidenceFile": "auxiliary_cleanup.json"
+    }
+  ]
+}

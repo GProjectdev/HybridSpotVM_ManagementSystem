@@ -98,7 +98,7 @@ Run 내부 모듈은 `ObserveWorkload`, `transitionTrigger`, `reconcileTransitio
 | SpotRiskProfile | 사용자·운영자 | Karmada | 위험·가격 입력 설정과 관측 증거 |
 | TrainingCapacity | Run Controller | Karmada | 소유 클라우드 자원 요청 |
 | TrainingTransition | Run Controller | Karmada | 하나의 변경 불가 교체·복구 작업 |
-| TrainingRuntime | Run Controller | Karmada → 선택 Member | 전체 Rank 실행 관측 |
+| TrainingRuntime | 최초에는 Run, 제어권 인계 후 전환 중에는 Transition | Karmada → 선택 Member | 전체 Rank 실행 관측 |
 | NodeProvision | Capacity Controller | Karmada → Cloud Member | VM 한 대의 수명주기 |
 | NodeProvisionNetConfig | 운영자 | 자원 생성 대상 Member | 네트워크·Join·소프트웨어 설정 |
 | FluidCRMigration | Coordinator·Transition·Member 저장 엔진 | 역할에 따라 Karmada·Member | 저장 Schedule·개별 저장·보존 Archive 증거 |
@@ -201,12 +201,12 @@ Run은 Capacity에 대상 항목을 추가하기 전에 이 객체를 보존한�
 | mode | PlannedReplacement·Preemption·Failover. |
 | sourceCluster / targetCluster / capacityRef | 정확한 출발지·허용 Cloud 목적지와 UID 기반 Capacity. |
 | sourcePods[] | Rank마다 rank·podName·podUID·nodeName을 기록한다. Cloud 출발지는 nodeProvisionRef의 이름·UID·instanceID도 포함한다. |
-| targetAllocations[] / addedAllocations[] / retireAllocations[] | 최종 대상, 새 Prepare 항목, 검증 후 반환할 기존 항목이다. Run이 해당 의도를 적용한다. |
+| targetAllocations[] / addedAllocations[] / retireAllocations[] | 최종 대상, 새 Prepare 항목, 검증 후 반환할 기존 항목이다. UID 기반 제어권 인계 후 Transition이 해당 의도를 적용한다. |
 | triggerID / emergencyDeadline | 중복 방지 Trigger 식별 정보와 선점·장애 대응의 제한된 긴급 처리시간. |
 
 Transition은 정확한 대상 Node, 이미지·GPU·NFS 준비와 출발지 저장 경계를 확인한다. PlannedReplacement에는 대상 준비 후 새로 생성한 Checkpoint가 필요하며 오래된 Archive로 임의 대체하지 않는다. Preemption·Failover는 제한된 긴급 저장을 시도하고 필요한 경우 유효한 Durable Archive를 선택할 수 있다.
 
-주요 상태는 phase·message·observedGeneration·observedAt, targetReadyAt, checkpointSelection, checkpointRef, restoreRequestUID, completedAt이다. 대표 Phase는 PreparingTarget·CheckpointRequired·Restoring·Prepared·AwaitingTrainingProgress·RetiringSource·Completed이다. Prepared는 Run이 실행 허용을 검토할 조건이며 복구 완료가 아니다. Completed에는 Run이 확인한 진전과 필요한 출발지 정리가 추가로 요구된다.
+주요 상태는 phase·message·observedGeneration·observedAt, targetReadyAt, checkpointSelection, checkpointRef, restoreRequestUID, completedAt이다. 대표 Phase는 PreparingTarget·CheckpointRequired·Restoring·Prepared·AwaitingTrainingProgress·RetiringSource·Completed이다. Prepared는 Transition이 대상 실행 허용을 검토할 증거이며 복구 완료가 아니다. Completed에는 Transition이 확인한 진전과 필요한 출발지 정리가 추가로 요구된다.
 
 Source: [Transition schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/config/framework/trainingtransitions.yaml) · [immutable identity contract](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_contract.go) · [Transition controller](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_controller.go) · [Transition execution actuator](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_execution.go)
 
@@ -339,7 +339,7 @@ PVMetadata는 workloadRef·sourceCluster와 관측한 PV·PVC 식별 정보를 �
 
 1. Collector가 SpotRiskProfile에 현재 위험과 별도의 가격 증거를 쓴다.
 2. Run은 resourcePolicyObservation을 기록하고 Coordinator는 별도로 저장 주기를 재평가한다. 주기만 바뀐다고 VM 전환을 생성하지 않는다.
-3. 실제 시장 구성이 달라져야 하면 Run은 새 자원을 Capacity에 추가하기 전에 변경 불가 TrainingTransition을 생성한다.
+3. 실제 시장 구성이 달라져야 하면 Run은 변경 불가 TrainingTransition을 생성하고 제어권을 인계한다. 이후 Transition이 Capacity에 새 자원을 추가한다.
 4. Capacity가 대상 VM을 준비한다. Transition은 이미지·GPU·NFS를 확인하고 계획된 새 저장과 RestoreRequest를 요청한다.
 5. 복원 시스템이 실행 차단·대상 준비를 수행한다. Transition은 Prepared 증거를 확인하여 배치와 대상 실행 허가를 변경한다.
 6. Verified와 최신 전체 Rank 진전을 확인하면 Transition이 기존 항목의 Retire를 요청한다. Capacity·Provider가 정리하고 Transition이 완료를 확인한다.
