@@ -57,7 +57,7 @@ func (r *RunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	if err := s.Validate(); err != nil {
 		return report("Invalid", err.Error())
 	}
-	if s.Mode == "Execute" {
+	if s.Mode == "Execute" && (!s.Suspend || str(run, "status", "transitionControl", "uid") != "") {
 		handled, err := r.reconcileTransitionControl(ctx, run, status)
 		if handled || err != nil {
 			return ctrl.Result{RequeueAfter: 5 * time.Second}, err

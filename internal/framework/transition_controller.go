@@ -42,7 +42,12 @@ func (r *TransitionReconciler) Reconcile(ctx context.Context, q ctrl.Request) (c
 	var runStatus map[string]interface{}
 	report := func(phase, msg string) (ctrl.Result, error) {
 		if controlledRun != nil {
-			runStatus["phase"], runStatus["message"] = phase, msg
+			// Finishing a transition is not completion of the training workload.
+			runPhase := phase
+			if phase == "Completed" || phase == "Cancelled" {
+				runPhase = "Transition" + phase
+			}
+			runStatus["phase"], runStatus["message"] = runPhase, msg
 			runStatus["observedGeneration"], runStatus["observedAt"] = controlledRun.GetGeneration(), stamp(r.now())
 			if err := setRunStatus(ctx, r.Client, controlledRun, runStatus); err != nil {
 				return ctrl.Result{}, err
