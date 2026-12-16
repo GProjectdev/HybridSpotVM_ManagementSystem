@@ -36,13 +36,7 @@ replace Kubernetes or require a fork of upstream Karmada.
 
 ### Which branch should I use?
 
-The TrainingRun-based implementation reviewed by this guide is on
-[`feat/onprem-first-training-controllers-20261126`](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/tree/feat/onprem-first-training-controllers-20261126),
-at commit `95123f06c4647d489671978121416d006a99d306`.
-The default branch also contains older NodeRequest-based code and installation
-material. Publishing this guide does **not** merge the newer controller code
-into `main`. Use the reviewed branch/commit and matching dependencies when
-following the TrainingRun workflow.
+The TrainingRun implementation is now integrated into **main**. Use release **v8.0** and the matching dependency revisions. The former feature branch is fully merged; its history remains in main. See [v8.0 release and upgrade](docs/releases/v8.0.md).
 
 The previous `scripts/install-system.py` is not a complete installer for the
 current TrainingRun controller set. Start with the guide's prerequisites and

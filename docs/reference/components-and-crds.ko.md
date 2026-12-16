@@ -6,7 +6,7 @@
 
 현재 구현된 TrainingRun 흐름을 기준으로 실행되는 구성요소, API 객체, 생성·갱신 주체와 하나의 학습 작업이 시스템을 거치는 과정을 설명한다. [전체 사용 안내](../usage/system-guide.ko.md)와 함께 읽는다.
 
-프레임워크 확인 소스: `feat/onprem-first-training-controllers-20261126`의 `5489397fbfb642fe5f4cf82a7902adc2f8698e36`(2026-12-16). 다른 리포지토리는 [versions.json](../usage/versions.json)의 버전이다. `main`에도 문서를 게시하지만 해당 구현 전체가 기본 브랜치에 있다는 뜻은 아니다. 현재 클러스터 상태가 아니라 코드의 동작을 설명한다.
+프레임워크 기준: **main의 v8.0** (2026-12-16). 컨트롤러 구현과 문서를 통합했다. 외부 의존 버전은 [versions.json](../usage/versions.json)에 있다. 실제 검증 결과는 릴리스 보고서에 별도로 기록한다.
 
 읽는 순서: [용어](#terms) → [컴포넌트](#components) → [리소스 목록](#inventory) → [TrainingRun](#trainingrun) → [Capacity](#capacity) → [Transition](#transition) → [위험 정보](#risk) → [실행 정보](#runtime) → [저장·복원](#backend) → [동작 예시](#walkthroughs) → [확인 방법](#inspection).
 
@@ -31,9 +31,9 @@
 
 | 구성요소 / 실행 파일 | 실행 위치 / API | 읽는 정보 | 쓰는 정보·동작 |
 |---|---|---|---|
-| TrainingRun Controller<br>`training-run-controller` | Management → Karmada | TrainingRun, StatefulSet, Capacity·Transition·Runtime 증거, 위험·가격 | `status.checkpoint` 이외의 Run 상태, 하위 CR spec, 배치·실행 허가 |
+| TrainingRun Controller<br>`training-run-controller` | Management → Karmada | TrainingRun, StatefulSet, Capacity·Transition·Runtime 증거, 위험·가격 | 최초 배치·자원 요청·정책 상태, 전환 제어권 인계 |
 | TrainingCapacity Controller<br>`training-capacity-controller` | Management → Karmada + Member 조회 | TrainingCapacity, 허용된 Run·Template, Member NodeProvision·Node | Capacity 상태, 소유 NodeProvision 생성·실행 차단·삭제·전파 |
-| TrainingTransition Controller<br>`training-transition-controller` | Management → Karmada + Member 조회 | TrainingTransition, Run, 자원 준비·저장·복원 증거 | Transition 상태, 대상 점검 Job, 전환용 Checkpoint·RestoreRequest |
+| TrainingTransition Controller<br>`training-transition-controller` | Management → Karmada + Member 조회 | TrainingTransition, Run, 자원 준비·저장·복원 증거 | 전환 상태·인계받은 Run 실행 상태, Capacity·배치 갱신, 대상 점검·저장·복원 |
 | Checkpoint Coordinator<br>`training-run-checkpoint-coordinator` | Management → Karmada + Member 조회 | TrainingRun, 현재 Runtime, 위험, 실제 Spot 구성, 저장 비용 | `TrainingRun.status.checkpoint`, 소유 FluidCRMigration Schedule·Archive 증거 |
 | Spot Risk Collector<br>`public-cloud-vm-collector` | Management → Karmada + 외부 API | SpotRiskProfile 설정, 가용성·예측 서비스, AWS 가격 | SpotRiskProfile 상태, 중복 실행을 방지하는 외부 자료 요청 |
 | TrainingRuntime Controller<br>`training-runtime-controller` | 각 학습 Member | TrainingRuntime, 실제 StatefulSet·Pod, HTTP `/runtime` 응답 | Member TrainingRuntime 상태 → Karmada 반영·집계 |
@@ -48,10 +48,12 @@
 flowchart TB
     User[User] -->|StatefulSet + TrainingRun| Run[TrainingRun Controller]
     Collector[Spot Risk Collector] -->|SpotRiskProfile.status| Run
-    Run -->|TrainingCapacity.spec| Capacity[TrainingCapacity Controller]
+    Run -->|Initial TrainingCapacity.spec| Capacity[TrainingCapacity Controller]
     Capacity -->|NodeProvision| Provider[Resource provisioning system]
     Provider --> Nodes[GPU nodes]
     Run -->|TrainingTransition| Transition[TrainingTransition Controller]
+    Transition -->|Replacement TrainingCapacity.spec| Capacity
+    Transition -->|Target placement| Karmada
     Transition -->|Checkpoint / RestoreRequest| Backend[Checkpoint and restore system]
     Coordinator[Checkpoint Coordinator] -->|FluidCRMigration schedule| Backend
     Run -->|PropagationPolicy / OverridePolicy| Karmada[Karmada]
@@ -67,24 +69,22 @@ flowchart TB
 
 ### 2.1 Run·Capacity·Transition의 중요한 제어 경계
 
-“Transition이 교체를 관리한다”는 상위 설명이지 모든 API 변경을 Transition이 수행한다는 뜻은 아니다. 현재 Run은 대상 자원 추가 **전에** 변경 불가능한 전환 의도를 생성한다. 이후 Run이 그 의도에 따라 Capacity·배치·실행 허가를 변경한다. Transition은 대상 준비를 점검하고 저장·복원을 요청하며 진행 상태를 기록한다. Capacity는 요청된 VM 수명주기 작업을 실행한다.
+Run은 전환이 필요한지를 판단하여 TrainingTransition을 생성하고 `TrainingRun.status.transitionControl = {name, uid, handedOffAt}`에 제어권 인계를 기록한다. 이후 전환 전체의 진행은 Transition이 담당한다. Run은 해당 UID의 최신 종료 증거를 확인하기 전까지 배치·Capacity·실행 상태를 갱신하지 않는다.
 
-| 동작 | 현재 실제 갱신·실행 주체 |
+| 동작 | 갱신·실행 주체 |
 |---|---|
-| Create TrainingTransition | TrainingRun Controller |
-| Append target allocations / request source retirement | TrainingRun Controller가 TrainingCapacity.spec.allocations 갱신 |
-| Create VM / report qualified node | Capacity가 NodeProvision 생성·전파 → 자원 생성·관리 시스템 |
-| Request transition checkpoint and RestoreRequest | TrainingTransition Controller |
-| Change workload placement / issue target execution permit | TrainingRun Controller가 Backend Prepared·출발지 실행 차단 증거 확인 후 처리 |
-| Verify restored training | 복원 시스템 검증 후 Run이 현재 전체 Rank의 진전을 별도 확인 |
-| Retire old VM allocations | Run이 Retire 요청 → Capacity·자원 생성 시스템이 실행 |
-| Complete TrainingTransition | Transition Controller가 복원·Run 증거·필요한 정리를 확인 |
+| 최초 자원 요청·최초 배치·정책 판단 | TrainingRun Controller |
+| 변경 불가 TrainingTransition 생성·제어권 인계 | TrainingRun Controller |
+| 교체 자원 추가·출발지 Fence/Retire 요청 | TrainingTransition Controller가 TrainingCapacity.spec.allocations 갱신 |
+| VM 생성·관측·실행 차단·반환 | TrainingCapacity Controller → 자원 생성·관리 시스템 |
+| 대상 준비 점검·전환 Checkpoint·RestoreRequest | TrainingTransition Controller |
+| 대상 배치·정확한 Pod UID 실행 허가 | TrainingTransition Controller가 Backend Prepared·출발지 차단 증거 확인 후 수행 |
+| 복원 후 진전 확인·복구 비용 증거 기록 | Backend 검증 후 Transition이 전체 Rank 진전 확인 |
+| 완료·제어권 반환 | Transition이 정리까지 확인하여 Completed 기록 → Run이 같은 UID를 확인하고 다음 루프부터 정책 판단 재개 |
 
-Transition은 임의의 Capacity 변경을 가로막는 Admission Interceptor가 아니다. 소유권·변경 불가 규약, Run의 처리 순서와 증거 검증으로 안전 조건을 구현한다. 현재 코드는 전환 제어를 Run과 Transition에 나누어 두며 전환 전체 상태 머신을 Transition에만 넣은 구조는 아니다.
+이 구조는 영속 상태로 제어권을 인계하는 규약이다. 관리자의 임의 API 수정을 가로막는 기능은 아니다. 전환 객체가 없거나 실패·충돌 상태라면 제어권을 임의로 되돌리지 않는다. Coordinator는 계속 `TrainingRun.status.checkpoint`만 담당한다. 상태 갱신은 이 필드를 보존하고 오래된 실행 판단의 덮어쓰기를 거부한다.
 
-내부 모듈은 Reconcile 안에서 호출하는 함수들이다. Run은 `ObserveWorkload`, `transitionTrigger`, `reconcileTransitionIntent`와 완료·배치 함수를 사용한다. Capacity는 자원·Template·실행 차단 검사를, Transition은 `prepareTargets`, `ensureTransitionCheckpoint`와 Archive·복원 검사를 수행한다. 이 함수들이 별도 배포되는 컨트롤러인 것은 아니다.
-
-Run은 일반 Run 상태를, Coordinator는 `TrainingRun.status.checkpoint`를 별도로 담당한다. Run의 상태 갱신은 충돌 제어 과정에서 해당 필드를 보존한다. 하나의 객체에서 담당 필드를 구분한 규약이며 두 컨트롤러가 status 전체를 각각 덮어쓰는 방식은 아니다.
+Run 내부 모듈은 `ObserveWorkload`, `transitionTrigger`, `reconcileTransitionControl` 등이다. Transition 내부에는 `reconcileTransitionExecution`, `prepareTargets`, `ensureTransitionCheckpoint`와 복원·Archive 검증 함수가 있다. Capacity는 Provider 수명주기와 증거를 검증한다. 별도 배포 컨트롤러가 아니라 각 컨트롤러 내부 함수이다.
 
 <a id="inventory"></a>
 
@@ -159,16 +159,17 @@ Run에서 workloadRef, onPremiseCluster, worldSize, mode, executionGate, complet
 | executionPermit | Init 보조 프로그램이 확인하는 Cluster·Workload·Member Workload·Pod UID 기반 실행 허가. |
 | initialCloudPolicy / resourcePolicyObservation | 초기·이후 정책 증거. 후자에는 확보된 경우 decision과 입력·측정 증거가 들어간다. |
 | checkpoint | Coordinator의 phase·intervalSeconds·policyEvidence·archiveEvidence. Scheduled가 저장 완료는 아니다. |
+| transitionControl | 전환 이름·UID·인계 시각을 담은 제어권 기록. |
 | activeTransition / lastVerifiedTransitionUID / policyRecovery | 전환 식별 정보와 이후 정책 평가에 사용할 검증된 복구시간. |
 | commonStep / trainingStartedAt / completionEvidence | 확인한 진전·시작·완료 관측. 완료가 모델 수렴이나 출력 내구성을 증명하지는 않는다. |
 
-Source: [Run schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/config/framework/trainingruns.yaml) · [reconcile loop](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/run_controller.go) · [field-partitioned status writes](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/run_status.go)
+Source: [Run schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/config/framework/trainingruns.yaml) · [reconcile loop](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/run_controller.go) · [field-partitioned status writes](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/run_status.go)
 
 <a id="capacity"></a>
 
 ## 5. TrainingCapacity — 소유 클라우드 자원 요청
 
-Run이 하위 객체로 생성하고 spec을 갱신한다. Capacity는 해당 spec을 NodeProvision으로 바꾸며 위험 정책을 선택하거나 모델을 복원하지 않는다. 현재 경로의 Allocation 하나는 VM 요청 한 개에 해당한다.
+Run이 최초 하위 객체를 생성하고, UID 기반 인계 이후 전환 중 Allocation 갱신은 Transition이 담당한다. Capacity는 해당 spec을 NodeProvision으로 바꾸며 위험 정책을 선택하거나 모델을 복원하지 않는다. 현재 경로의 Allocation 하나는 VM 요청 한 개에 해당한다.
 
 | 필드 | 의미 |
 |---|---|
@@ -185,7 +186,7 @@ Capacity는 Karmada NodeProvision을 만들고 원본 UID·전파 의도를 기�
 
 4-Rank 학습을 전체 교체하면 기존 4대와 준비 4대로 일시적으로 maxWorkers=8이 필요할 수 있다. 준비 중·반환 미확인 자원도 상한에 포함되며 활성 학습 Rank 수를 뜻하지 않는다. Member에 있다는 이유만으로 외부 GPU Node까지 프레임워크가 소유하는 것은 아니다.
 
-Source: [Capacity schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/config/framework/trainingcapacities.yaml) · [allocation reconciliation](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/capacity_controller.go) · [fence authorization](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/capacity_fence.go)
+Source: [Capacity schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/config/framework/trainingcapacities.yaml) · [allocation reconciliation](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/capacity_controller.go) · [fence authorization](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/capacity_fence.go)
 
 <a id="transition"></a>
 
@@ -207,7 +208,7 @@ Transition은 정확한 대상 Node, 이미지·GPU·NFS 준비와 출발지 저
 
 주요 상태는 phase·message·observedGeneration·observedAt, targetReadyAt, checkpointSelection, checkpointRef, restoreRequestUID, completedAt이다. 대표 Phase는 PreparingTarget·CheckpointRequired·Restoring·Prepared·AwaitingTrainingProgress·RetiringSource·Completed이다. Prepared는 Run이 실행 허용을 검토할 조건이며 복구 완료가 아니다. Completed에는 Run이 확인한 진전과 필요한 출발지 정리가 추가로 요구된다.
 
-Source: [Transition schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/config/framework/trainingtransitions.yaml) · [immutable identity contract](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/transition_contract.go) · [Transition controller](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/transition_controller.go) · [Run-side transition actuator](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/run_transition.go)
+Source: [Transition schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/config/framework/trainingtransitions.yaml) · [immutable identity contract](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_contract.go) · [Transition controller](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_controller.go) · [Transition execution actuator](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_execution.go)
 
 <a id="risk"></a>
 
@@ -229,7 +230,7 @@ Source: [Transition schema](https://github.com/GProjectdev/HybridSpotVM_Manageme
 
 기본 정책은 시간당 그룹 대리지표 λ와 시간 단위 판단 구간 H로 중단 없이 실행할 확률 exp(−λH)를 구한다. forecastSeconds를 시간 단위로 변환하여 처리율 대리지표를 alpha와 비교하고 이후 유효한 그룹 손실 관측도 평가한다. 그룹 위험에 Rank 수를 다시 곱하거나 Trace 탐침 크기로 나누지 않는다. 자료 누락은 λ=0이 아니다. 매분 조회한다고 매분 새 시간당 예측이 생성되는 것도 아니다.
 
-Source: [Risk schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/config/crd/spotriskprofiles.yaml) · [collector status/data contracts](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/collector/inputs.go) · [default policy](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/policy/desai_group.go)
+Source: [Risk schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/config/crd/spotriskprofiles.yaml) · [collector status/data contracts](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/collector/inputs.go) · [default policy](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/policy/desai_group.go)
 
 <a id="runtime"></a>
 
@@ -265,7 +266,7 @@ Run은 Karmada에 `<run-name>-runtime`을 만들고 선택한 Member로 전파�
 
 복구시간은 검증된 복원과 현재 전체 Rank 진전을 확인한 뒤 TrainingRun.status.policyRecovery에 보존한다. 전환 요청부터 진전 확인까지의 경과시간 대리지표로 조율·준비도 포함하며 순수 Restore API 시간은 아니다. 재수행 시간은 (현재 공통 Step − 저장 공통 Step) × 유효한 반복 수행시간으로 구한다. 저장·실행·복구 증거가 일치하고 최신이어야 하며, 없으면 비용 조건을 사용할 수 없는 상태로 두고 초기 위험·가격 조건으로 판단한다.
 
-Source: [Runtime schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/config/crd/trainingruntimes.yaml) · [member HTTP collection](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/member/runtime.go) · [saved-step receipts](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/member/checkpoint_progress.go) · [Run observation gates](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/observation.go) · [cost evidence](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/group_economics.go)
+Source: [Runtime schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/config/crd/trainingruntimes.yaml) · [member HTTP collection](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/member/runtime.go) · [saved-step receipts](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/member/checkpoint_progress.go) · [Run observation gates](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/observation.go) · [cost evidence](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/group_economics.go)
 
 <a id="backend"></a>
 
@@ -298,7 +299,7 @@ observedGeneration, phase, currentRun·lastSuccessfulCheckpoint 참조, Rank별 
 | RestorePlan.spec.requestUID / groupRestore / pods | Member 실행을 정확한 요청·작업·Archive·Node 매핑에 연결한다. |
 | Restore status: sourceFences / groupControl / verification | 출발지 삭제·실행 차단 증거, Prepare·Resume Job·NFS 식별 정보와 최종 Checkpoint·진전 검증. |
 
-Backend는 출발지 실행을 차단하고 정확한 Archive·Node를 준비하여 Prepared 증거를 제공한다. Run은 이후 대상 배치·실행을 허용한다. 재개 후 Backend는 정확한 UID의 전체 Runtime과 재개 이후 관측한 두 번의 증가하는 표본을 확인한 뒤 Verified를 보고한다. Run도 기존 자원 반환 전에 진전을 확인한다. Cluster가 NotReady라는 이유만으로 접근 불가능한 출발지의 실행이 차단되었다고 판단하지 않는다.
+Backend는 출발지 실행을 차단하고 정확한 Archive·Node를 준비하여 Prepared 증거를 제공한다. Transition은 이후 대상 배치·실행을 허용한다. 재개 후 Backend는 정확한 UID의 전체 Runtime과 재개 이후 관측한 두 번의 증가하는 표본을 확인한 뒤 Verified를 보고한다. Transition도 기존 자원 반환 전에 진전을 확인한다. Cluster가 NotReady라는 이유만으로 접근 불가능한 출발지의 실행이 차단되었다고 판단하지 않는다.
 
 <a id="provisioning"></a>
 
@@ -340,8 +341,8 @@ PVMetadata는 workloadRef·sourceCluster와 관측한 PV·PVC 식별 정보를 �
 2. Run은 resourcePolicyObservation을 기록하고 Coordinator는 별도로 저장 주기를 재평가한다. 주기만 바뀐다고 VM 전환을 생성하지 않는다.
 3. 실제 시장 구성이 달라져야 하면 Run은 새 자원을 Capacity에 추가하기 전에 변경 불가 TrainingTransition을 생성한다.
 4. Capacity가 대상 VM을 준비한다. Transition은 이미지·GPU·NFS를 확인하고 계획된 새 저장과 RestoreRequest를 요청한다.
-5. 복원 시스템이 실행 차단·대상 준비를 수행한다. Run은 Prepared 증거를 확인하여 배치와 대상 실행 허가를 변경한다.
-6. Verified와 최신 전체 Rank 진전을 확인하면 Run이 기존 항목의 Retire를 요청한다. Capacity·Provider가 정리하고 Transition이 완료를 확인한다.
+5. 복원 시스템이 실행 차단·대상 준비를 수행한다. Transition은 Prepared 증거를 확인하여 배치와 대상 실행 허가를 변경한다.
+6. Verified와 최신 전체 Rank 진전을 확인하면 Transition이 기존 항목의 Retire를 요청한다. Capacity·Provider가 정리하고 Transition이 완료를 확인한다.
 
 <a id="failure"></a>
 
@@ -405,4 +406,4 @@ TrainingRun 스키마는 worldSize를 최대 128로 허용하지만 확인한 �
 - [PV metadata API](https://github.com/GProjectdev/Karmada_with_PVMigration/blob/b1f5ffe03d4761cab4c8cbaab0a55f85abe1e629/api/v1alpha1/pvmetadata_types.go)
 - [PV migration API](https://github.com/GProjectdev/Karmada_with_PVMigration/blob/b1f5ffe03d4761cab4c8cbaab0a55f85abe1e629/api/v1alpha1/pvmigration_types.go)
 
-Additional framework paths: [native placement](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/run_controller.go) · [cloud node placement overrides](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/cloud_placement.go) · [target storage/image/GPU checks](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/transition_preparation.go) · [checkpoint archive publication](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/checkpoint_archive.go) · [checkpoint cost measurements](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/checkpoint_cost.go) · [execution grants](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/execution_gate.go)
+Additional framework paths: [native placement](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/run_controller.go) · [cloud node placement overrides](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/cloud_placement.go) · [target storage/image/GPU checks](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_preparation.go) · [checkpoint archive publication](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/checkpoint_archive.go) · [checkpoint cost measurements](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/checkpoint_cost.go) · [execution grants](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/execution_gate.go)

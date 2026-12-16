@@ -30,12 +30,7 @@ Karmada가 관리하는 Kubernetes Member Cluster에서 온프레미스를 우�
 
 ### 어떤 브랜치를 사용해야 하는가?
 
-이 문서가 설명하는 TrainingRun 기반 구현은
-[`feat/onprem-first-training-controllers-20261126`](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/tree/feat/onprem-first-training-controllers-20261126)
-브랜치의 `95123f06c4647d489671978121416d006a99d306` 커밋을 기준으로 확인했다.
-기본 브랜치에는 이전 NodeRequest 기반 코드·설치 자료도 있다. 문서를 게시했다고
-새 컨트롤러 구현 전체가 `main`에 병합되는 것은 아니다. TrainingRun 사용 시에는
-확인한 브랜치·커밋과 이에 맞는 의존 시스템을 사용한다.
+TrainingRun 구현을 **main**에 통합했다. **v8.0**과 명시된 의존 리포지토리 버전을 사용한다. 기존 기능 브랜치의 변경과 이력은 main에 병합했다. [v8.0 변경·업그레이드 안내](docs/releases/v8.0.ko.md)를 참고한다.
 
 이전 `scripts/install-system.py`는 현재 TrainingRun 컨트롤러 전체를 설치하는 도구가 아니다.
 이전 명세와 새 이미지를 혼합하지 말고 전체 안내의 사전 조건과 설치 순서를 따른다.

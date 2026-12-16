@@ -2,7 +2,7 @@
 
 # 하이브리드 학습 프레임워크: 시스템 개요 및 연계 리포지토리 사용 안내
 
-소스 확인일: 2026년 12월 16일. 영어본을 기본으로 하고 한국어 번역본을 별도로 제공한다. 확인한 TrainingRun 구현과 의존 시스템을 설명한다. 소스 브랜치는 2절에 표시하며, 기본 브랜치에 해당 구현 전체가 있다고 가정해서는 안 된다.
+소스 확인일: 2026년 12월 16일. 영어본을 기본으로 하고 한국어 번역본을 별도로 제공한다. 확인한 TrainingRun 구현과 의존 시스템을 설명한다. v8.0 프레임워크 구현은 main에 통합했다. 외부 의존 리포지토리는 2절의 버전을 사용한다.
 
 ## 1. 이 시스템은 무엇인가?
 
@@ -26,10 +26,10 @@
 
 https://github.com/GProjectdev/HybridSpotVM_ManagementSystem
 
-확인 브랜치: feat/onprem-first-training-controllers-20261126
-확인 커밋: 95123f06c4647d489671978121416d006a99d306
+확인 브랜치: main
+확인 커밋: v8.0
 
-https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/tree/95123f06c4647d489671978121416d006a99d306
+https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/tree/v8.0
 
 ### PublicCloud-VM-Provisioner_test
 
@@ -72,8 +72,8 @@ https://github.com/GProjectdev/Karmada_with_PVMigration/tree/b1f5ffe03d4761cab4c
 예를 들어 프레임워크의 확인 브랜치를 내려받아 커밋을 고정하려면 다음과 같이 한다. 다른 리포지토리는 위에 표시한 각각의 브랜치와 커밋을 사용한다. 수정 중인 체크아웃을 덮어쓰지 않고 새 디렉터리에 Clone한다.
 
 ```bash
-git clone --branch feat/onprem-first-training-controllers-20261126 https://github.com/GProjectdev/HybridSpotVM_ManagementSystem.git hybrid-training-reviewed
-git -C hybrid-training-reviewed checkout --detach 95123f06c4647d489671978121416d006a99d306
+git clone --branch main https://github.com/GProjectdev/HybridSpotVM_ManagementSystem.git hybrid-training-reviewed
+git -C hybrid-training-reviewed checkout --detach v8.0
 ```
 
 ## 3. 각 구성요소는 무엇을 담당하는가?

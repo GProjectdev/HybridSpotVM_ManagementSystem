@@ -2,7 +2,7 @@
 
 # Hybrid Training Framework: System Overview and Repository Usage Guide
 
-Source review: 16 December 2026. English is the primary version; the Korean file is a corresponding translation. This guide describes the reviewed TrainingRun implementation and its dependencies. See section 2 for the source branches; do not assume the default branch contains all reviewed implementation code.
+Source review: 16 December 2026. English is the primary version; the Korean file is a corresponding translation. This guide describes the reviewed TrainingRun implementation and its dependencies. The framework implementation is integrated into main for v8.0; external dependencies retain the revisions in section 2.
 
 ## 1. What is this system?
 
@@ -20,16 +20,16 @@ The current checkpoint/restore integration is tailored to FluidCR and the associ
 
 ## 2. Repositories and the versions to read
 
-Several GitHub default-branch READMEs describe the earlier NodeRequest-based system. The inspected TrainingRun-based implementation is on the branches listed below. Read each repository at the corresponding branch or pinned commit. A repository name or a shared v7.0 tag alone does not establish compatibility between components.
+Several GitHub default-branch READMEs describe the earlier NodeRequest-based system. The inspected TrainingRun-based implementation is on the branches listed below. Read each repository at the corresponding branch or pinned commit. A repository name or a shared version tag alone does not establish compatibility between components.
 
 ### HybridSpotVM_ManagementSystem
 
 https://github.com/GProjectdev/HybridSpotVM_ManagementSystem
 
-Reviewed branch: feat/onprem-first-training-controllers-20261126
-Reviewed commit: 95123f06c4647d489671978121416d006a99d306
+Reviewed branch: main
+Reviewed commit: v8.0
 
-https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/tree/95123f06c4647d489671978121416d006a99d306
+https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/tree/v8.0
 
 ### PublicCloud-VM-Provisioner_test
 
@@ -72,8 +72,8 @@ GitHub documentation was read for the framework, provisioner, restore system, an
 For example, obtain the reviewed framework branch and pin its commit as follows. Use the corresponding branch and commit above for the other repositories. Clone into a new directory rather than overwriting a checkout with local changes.
 
 ```bash
-git clone --branch feat/onprem-first-training-controllers-20261126 https://github.com/GProjectdev/HybridSpotVM_ManagementSystem.git hybrid-training-reviewed
-git -C hybrid-training-reviewed checkout --detach 95123f06c4647d489671978121416d006a99d306
+git clone --branch main https://github.com/GProjectdev/HybridSpotVM_ManagementSystem.git hybrid-training-reviewed
+git -C hybrid-training-reviewed checkout --detach v8.0
 ```
 
 ## 3. Which component does what?

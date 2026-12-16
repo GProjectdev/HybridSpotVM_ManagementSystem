@@ -132,7 +132,8 @@ func TestGroupRiskChangeCreatesOnlyRequiredAdditiveReplacement(t *testing.T) {
 	if err := c.Update(ctx, tr); err != nil {
 		t.Fatal(err)
 	}
-	phase, _, err := r.reconcileTransitionIntent(ctx, run, work, tr, s, status)
+	_ = unstructured.SetNestedMap(run.Object, map[string]interface{}{"name": tr.GetName(), "uid": string(tr.GetUID())}, "status", "transitionControl")
+	phase, _, err := (&TransitionReconciler{Client: c, Now: func() time.Time { return now }}).reconcileTransitionExecution(ctx, run, work, tr, s, status)
 	if err != nil || phase != "PreparingTransitionCapacity" {
 		t.Fatal(phase, err)
 	}

@@ -14,8 +14,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// TransitionReconciler owns checkpoint/restore commands and their sequence. It
-// cannot edit TrainingCapacity, TrainingRun status, or workload placement.
+// TransitionReconciler owns the complete transition sequence after Run hands
+// over control: capacity preparation, checkpoint/restore, placement, execution
+// permission, progress verification and source retirement.
 type TransitionReconciler struct {
 	client.Client
 	Members MemberReader
@@ -37,7 +38,16 @@ func (r *TransitionReconciler) Reconcile(ctx context.Context, q ctrl.Request) (c
 	if status == nil {
 		status = map[string]interface{}{}
 	}
+	var controlledRun *unstructured.Unstructured
+	var runStatus map[string]interface{}
 	report := func(phase, msg string) (ctrl.Result, error) {
+		if controlledRun != nil {
+			runStatus["phase"], runStatus["message"] = phase, msg
+			runStatus["observedGeneration"], runStatus["observedAt"] = controlledRun.GetGeneration(), stamp(r.now())
+			if err := setRunStatus(ctx, r.Client, controlledRun, runStatus); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
 		status["phase"] = phase
 		status["message"] = msg
 		status["observedGeneration"] = t.GetGeneration()
@@ -59,6 +69,14 @@ func (r *TransitionReconciler) Reconcile(ctx context.Context, q ctrl.Request) (c
 	if e := decodeSpec(run, &rs); e != nil {
 		return report("Invalid", e.Error())
 	}
+	if e := rs.Validate(); e != nil || rs.Mode != "Execute" {
+		return report("Invalid", "valid Execute Run required")
+	}
+	if str(run, "status", "transitionControl", "uid") != string(t.GetUID()) || t.GetUID() == "" || str(run, "status", "transitionControl", "name") != t.GetName() {
+		return report("AwaitingControlHandoff", "Run must persist the exact transition UID before execution")
+	}
+	controlledRun = run
+	runStatus, _, _ = unstructured.NestedMap(run.Object, "status")
 	work := object("apps/v1", "StatefulSet")
 	if e := r.Get(ctx, key(q.Namespace, rs.WorkloadRef.Name), work); e != nil {
 		return report("WorkloadUnavailable", e.Error())
@@ -73,6 +91,15 @@ func (r *TransitionReconciler) Reconcile(ctx context.Context, q ctrl.Request) (c
 	if e != nil || current == nil || current.GetUID() != t.GetUID() {
 		return report("Conflict", "a unique owned active transition is required")
 	}
+	phase, message, actErr := r.reconcileTransitionExecution(ctx, run, work, t, rs, runStatus)
+	if actErr != nil {
+		return report(phase, actErr.Error())
+	}
+	// Without a RestoreRequest, continue target probing and checkpoint creation.
+	// After verification, continue the final source-cleanup checks below.
+	if phase != "TransitionPreparing" && phase != "TransitionFinishing" {
+		return report(phase, message)
+	}
 	input := transitionInput(run, work, ts)
 	request := object("migration.dcnlab.com/v1alpha1", "RestoreRequest")
 	request.SetNamespace(q.Namespace)
@@ -83,10 +110,9 @@ func (r *TransitionReconciler) Reconcile(ctx context.Context, q ctrl.Request) (c
 			return report("IdentityConflict", "foreign or changed restore request")
 		}
 		if management.ValidateVerifiedGroupRestore(request) == nil {
-			// Run controller independently validates the receipt before issuing a new
-			// execution grant and accepting fresh all-rank progress.
-			if str(run, "status", "lastVerifiedTransitionUID") != string(t.GetUID()) {
-				return report("AwaitingTrainingProgress", "restore verified; waiting for Run-owned all-rank execution receipt")
+			// Transition execution independently validates the receipt and all-rank progress.
+			if fmt.Sprint(runStatus["lastVerifiedTransitionUID"]) != string(t.GetUID()) {
+				return report("AwaitingTrainingProgress", "restore verified; waiting for Transition-owned all-rank execution receipt")
 			}
 			cap := named("TrainingCapacity", q.Namespace, ts.CapacityRef.Name)
 			if e = r.Get(ctx, client.ObjectKeyFromObject(cap), cap); e != nil {
@@ -119,7 +145,7 @@ func (r *TransitionReconciler) Reconcile(ctx context.Context, q ctrl.Request) (c
 		}
 		if e = management.ValidatePreparedGroupRestore(ctx, r.Client, request); e == nil {
 			status["restoreRequestUID"] = string(request.GetUID())
-			return report("Prepared", "existing backend verified source fence and prepared durable checkpoint; Run may release target")
+			return report("Prepared", "existing backend verified source fence and prepared durable checkpoint; Transition may release target")
 		}
 		return report("Restoring", "waiting for existing RestoreRequest backend fencing and preparation")
 	}

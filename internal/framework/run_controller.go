@@ -15,7 +15,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
-// RunReconciler owns only TrainingRun status, placement and runtime registration.
+// RunReconciler owns initial placement and policy decisions. During a transition
+// it hands execution control to TransitionReconciler and stops actuation.
 // It never calls an EC2 API or treats a Running Pod as training progress.
 type RunReconciler struct {
 	client.Client
@@ -56,6 +57,12 @@ func (r *RunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	if err := s.Validate(); err != nil {
 		return report("Invalid", err.Error())
 	}
+	if s.Mode == "Execute" {
+		handled, err := r.reconcileTransitionControl(ctx, run, status)
+		if handled || err != nil {
+			return ctrl.Result{RequeueAfter: 5 * time.Second}, err
+		}
+	}
 	if s.Suspend {
 		return report("Suspended", "new control actions suspended; existing workload and capacity retained")
 	}
@@ -87,19 +94,6 @@ func (r *RunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 		return report("OwnershipConflict", err.Error())
 	}
 
-	if s.Mode == "Execute" {
-		transition, err := activeTransition(ctx, r.Client, run)
-		if err != nil {
-			return report("TransitionConflict", err.Error())
-		}
-		if transition != nil {
-			phase, message, e := r.reconcileTransitionIntent(ctx, run, work, transition, s, status)
-			if e != nil {
-				message = e.Error()
-			}
-			return report(phase, message)
-		}
-	}
 	committed, _ := status["committedCluster"].(string)
 	var capacity *unstructured.Unstructured
 	if s.Cloud.Allowed && s.Mode == "Execute" {
@@ -183,7 +177,7 @@ func (r *RunReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 		if o.SelectedCluster != s.OnPremiseCluster && (o.SelectedCluster != s.Cloud.Cluster || (committed == "" && (!cloudEligible || !cloudReady))) {
 			return report("UnsafePlacement", "Cloud is not eligible with a verified complete target world")
 		}
-		if err := r.ensureRuntime(ctx, run, work, s, o.SelectedCluster); err != nil {
+		if err := ensureRuntime(ctx, r.Client, run, work, s, o.SelectedCluster); err != nil {
 			return report("RuntimeError", err.Error())
 		}
 	}
@@ -368,7 +362,7 @@ func ensureWorkloadPlacement(ctx context.Context, c client.Client, run, work *un
 	return ensureSpec(ctx, c, pp, run)
 }
 
-func (r *RunReconciler) ensureRuntime(ctx context.Context, run, work *unstructured.Unstructured, s RunSpec, cluster string) error {
+func ensureRuntime(ctx context.Context, c client.Client, run, work *unstructured.Unstructured, s RunSpec, cluster string) error {
 	rt := p.NewObject("TrainingRuntime")
 	rt.SetNamespace(run.GetNamespace())
 	rt.SetName(run.GetName() + "-runtime")
@@ -380,10 +374,10 @@ func (r *RunReconciler) ensureRuntime(ctx context.Context, run, work *unstructur
 	if s.Container != "" {
 		_ = unstructured.SetNestedField(rt.Object, s.Container, "spec", "container")
 	}
-	if err := ensureSpec(ctx, r.Client, rt, run); err != nil {
+	if err := ensureSpec(ctx, c, rt, run); err != nil {
 		return err
 	}
-	return ensurePlacement(ctx, r.Client, run, rt, []string{cluster})
+	return ensurePlacement(ctx, c, run, rt, []string{cluster})
 }
 
 func SetupRun(mgr ctrl.Manager) error {

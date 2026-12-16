@@ -15,16 +15,22 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// reconcileTransitionIntent is the Run-owned actuator for immutable transition
-// requests. Allocation updates are additive until backend verification; a target
-// cannot start solely because infrastructure creation succeeded.
-func (r *RunReconciler) reconcileTransitionIntent(ctx context.Context, run, work, t *unstructured.Unstructured, rs RunSpec, status map[string]interface{}) (string, string, error) {
+// reconcileTransitionExecution is the Transition-owned actuator. It requires a
+// persisted UID-bound handoff from Run before any capacity or placement write.
+// Allocation updates remain additive until restore and all-rank verification.
+func (r *TransitionReconciler) reconcileTransitionExecution(ctx context.Context, run, work, t *unstructured.Unstructured, rs RunSpec, status map[string]interface{}) (string, string, error) {
+	if str(run, "status", "transitionControl", "uid") != string(t.GetUID()) || t.GetUID() == "" || str(run, "status", "transitionControl", "name") != t.GetName() {
+		return "AwaitingControlHandoff", "", fmt.Errorf("Run has not handed control to this transition UID")
+	}
 	var ts TransitionSpec
 	if e := decodeSpec(t, &ts); e != nil {
 		return "TransitionBlocked", "", e
 	}
 	if e := ts.validate(run, work, t, rs); e != nil {
 		return "TransitionBlocked", "", e
+	}
+	if str(run, "status", "executionPermit", "transitionUID") != string(t.GetUID()) && executionID(run) != ts.ExecutionID {
+		return "TransitionBlocked", "", fmt.Errorf("source execution changed before transition release")
 	}
 	cap := named("TrainingCapacity", run.GetNamespace(), ts.CapacityRef.Name)
 	if e := r.Get(ctx, client.ObjectKeyFromObject(cap), cap); e != nil {
@@ -121,7 +127,7 @@ func (r *RunReconciler) reconcileTransitionIntent(ctx context.Context, run, work
 		if e = ensureWorkloadPlacement(ctx, r.Client, run, work, []string{ts.TargetCluster}, false); e != nil {
 			return "TransitionBlocked", "", e
 		}
-		if e = r.ensureRuntime(ctx, run, work, rs, ts.TargetCluster); e != nil {
+		if e = ensureRuntime(ctx, r.Client, run, work, rs, ts.TargetCluster); e != nil {
 			return "TransitionBlocked", "", e
 		}
 		o, err := ObserveWorkload(ctx, r.Client, r.Members, run, work, rs, r.now())

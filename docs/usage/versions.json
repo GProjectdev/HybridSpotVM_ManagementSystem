@@ -6,9 +6,9 @@
     {
       "name": "HybridSpotVM_ManagementSystem",
       "url": "https://github.com/GProjectdev/HybridSpotVM_ManagementSystem",
-      "branch": "feat/onprem-first-training-controllers-20261126",
-      "commit": "95123f06c4647d489671978121416d006a99d306",
-      "github_access": "GitHub documentation read succeeded"
+      "branch": "main",
+      "github_access": "GitHub documentation read succeeded",
+      "ref": "v8.0"
     },
     {
       "name": "PublicCloud-VM-Provisioner_test",

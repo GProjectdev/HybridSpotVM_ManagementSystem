@@ -57,3 +57,5 @@ Historical documents remain in their original language.
 Frozen experiment manifests, execution records and result data were not rewritten
 as part of this reorganization. Paths recorded in those artifacts describe their
 original layout; use the path map when locating the corresponding document now.
+
+- [v8.0: Transition orchestration / 전환 제어](releases/v8.0.md)

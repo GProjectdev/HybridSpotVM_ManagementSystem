@@ -52,3 +52,5 @@ NodeRequest, Partial Restore, 이전 이미지나 대체된 실험을 설명할 
 
 이번 정리에서 동결된 실험 Manifest, 실행 기록과 결과 데이터는 수정하지 않았다.
 해당 기록에 있는 경로는 당시 구조이므로 현재 문서를 찾을 때에는 경로 대응표를 사용한다.
+
+- [v8.0: Transition orchestration / 전환 제어](releases/v8.0.ko.md)

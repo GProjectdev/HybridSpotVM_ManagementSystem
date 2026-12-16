@@ -28,14 +28,14 @@ func transitionFixture() (*unstructured.Unstructured, *unstructured.Unstructured
 	tr.SetGeneration(1)
 	setOwner(tr, run)
 	tr.Object["spec"] = encode(ts)
+	_ = unstructured.SetNestedMap(run.Object, map[string]interface{}{"name": tr.GetName(), "uid": string(tr.GetUID())}, "status", "transitionControl")
 	return run, work, cap, tr, rs, ts, now
 }
 func TestTransitionPreparesAdditivelyWithoutRetiringOrGranting(t *testing.T) {
 	run, work, cap, tr, rs, _, now := transitionFixture()
 	c := frameworkClient(run, work, cap, tr)
-	r := &RunReconciler{Client: c, Now: func() time.Time { return now }}
 	status, _, _ := unstructured.NestedMap(run.Object, "status")
-	phase, _, e := r.reconcileTransitionIntent(context.Background(), run, work, tr, rs, status)
+	phase, _, e := (&TransitionReconciler{Client: c, Now: func() time.Time { return now }}).reconcileTransitionExecution(context.Background(), run, work, tr, rs, status)
 	if e != nil || phase != "PreparingTransitionCapacity" {
 		t.Fatal(phase, e)
 	}
@@ -48,7 +48,7 @@ func TestTransitionPreparesAdditivelyWithoutRetiringOrGranting(t *testing.T) {
 	if status["executionPermit"].(map[string]interface{})["pods"].(map[string]interface{})["a-0"] != "old-pod" {
 		t.Fatal("permit changed before restore")
 	}
-	phase, _, e = r.reconcileTransitionIntent(context.Background(), run, work, tr, rs, status)
+	phase, _, e = (&TransitionReconciler{Client: c, Now: func() time.Time { return now }}).reconcileTransitionExecution(context.Background(), run, work, tr, rs, status)
 	if e != nil || phase != "TransitionPreparing" {
 		t.Fatal(phase, e)
 	}
@@ -61,7 +61,7 @@ func TestTransitionCannotCheckpointBeforePreparedTarget(t *testing.T) {
 		t.Fatal(e)
 	}
 	_ = c.Get(context.Background(), client.ObjectKeyFromObject(tr), tr)
-	if str(tr, "status", "phase") != "PreparingTarget" {
+	if str(tr, "status", "phase") != "PreparingTransitionCapacity" {
 		t.Fatal(tr.Object["status"])
 	}
 	for _, kind := range []string{"FluidCRMigration"} {
@@ -155,9 +155,8 @@ func TestRestorePhaseAloneCannotGrantExecutionOrRetire(t *testing.T) {
 			req.Object["spec"] = map[string]interface{}{"groupRestore": map[string]interface{}{"operationUID": "transition"}}
 			req.Object["status"] = map[string]interface{}{"phase": phase, "observedGeneration": int64(1)}
 			c := frameworkClient(run, work, cap, tr, req)
-			r := &RunReconciler{Client: c, Now: func() time.Time { return now }}
 			status, _, _ := unstructured.NestedMap(run.Object, "status")
-			if _, _, e := r.reconcileTransitionIntent(context.Background(), run, work, tr, rs, status); e != nil {
+			if _, _, e := (&TransitionReconciler{Client: c, Now: func() time.Time { return now }}).reconcileTransitionExecution(context.Background(), run, work, tr, rs, status); e != nil {
 				t.Fatal(e)
 			}
 			if status["executionPermit"].(map[string]interface{})["pods"].(map[string]interface{})["a-0"] != "old-pod" {

@@ -6,7 +6,7 @@
 
 This reference explains the implemented TrainingRun workflow: what runs, which API objects exist, who creates or updates them, and how to follow one training job through the system. It complements the [usage guide](../usage/system-guide.md).
 
-Reviewed framework source: `5489397fbfb642fe5f4cf82a7902adc2f8698e36` on `feat/onprem-first-training-controllers-20261126` (2026-12-16). Other repository revisions are in [versions.json](../usage/versions.json). `main` publishes these documents, but its implementation is not automatically the reviewed feature-branch implementation. This document describes code behavior, not the current state of a live cluster.
+Framework source: **v8.0 on main** (2026-12-16). Controller implementation and documentation are integrated. External dependency revisions are in [versions.json](../usage/versions.json). Live validation is recorded separately in the release report.
 
 Read in order: [terms](#terms) → [components](#components) → [resource inventory](#inventory) → [TrainingRun](#trainingrun) → [Capacity](#capacity) → [Transition](#transition) → [risk](#risk) → [runtime](#runtime) → [checkpoint/restore](#backend) → [walkthroughs](#walkthroughs) → [inspection](#inspection).
 
@@ -31,9 +31,9 @@ Management controllers are hosted on management Kubernetes but use Karmada crede
 
 | Component / binary | Location / API | Reads | Writes or acts on |
 |---|---|---|---|
-| TrainingRun Controller<br>`training-run-controller` | Management → Karmada | TrainingRun, StatefulSet, capacity/transition/runtime evidence, risk and prices | Run status except `status.checkpoint`; child CR specs, placement, execution permits |
+| TrainingRun Controller<br>`training-run-controller` | Management → Karmada | TrainingRun, StatefulSet, capacity/transition/runtime evidence, risk and prices | Initial/policy status and resources; delegates execution during active transition |
 | TrainingCapacity Controller<br>`training-capacity-controller` | Management → Karmada + member reads | TrainingCapacity, authorized Run/template, member NodeProvision and Node | Capacity status; owned NodeProvision creation/fence/deletion and propagation |
-| TrainingTransition Controller<br>`training-transition-controller` | Management → Karmada + member reads | TrainingTransition, Run, capacity readiness, checkpoint and restore evidence | Transition status, target-check Jobs, transition checkpoint and RestoreRequest |
+| TrainingTransition Controller<br>`training-transition-controller` | Management → Karmada + member reads | TrainingTransition, Run, capacity readiness, checkpoint and restore evidence | Transition status; handed-off Run execution status, Capacity allocations, placement, target checks and checkpoint/restore requests |
 | Checkpoint Coordinator<br>`training-run-checkpoint-coordinator` | Management → Karmada + member reads | TrainingRun, current runtime, risk, actual Spot allocations, measured checkpoint costs | `TrainingRun.status.checkpoint`; owned FluidCRMigration schedule/archive receipts |
 | Spot Risk Collector<br>`public-cloud-vm-collector` | Management → Karmada + external APIs | SpotRiskProfile configuration, availability/estimator service, AWS prices | SpotRiskProfile status; idempotent external collection requests |
 | TrainingRuntime Controller<br>`training-runtime-controller` | Each training member | TrainingRuntime, actual StatefulSet/Pods, HTTP `/runtime` responses | Member TrainingRuntime status, reflected/aggregated to Karmada |
@@ -48,10 +48,12 @@ The following diagram shows logical contracts. Resources sent to members travel 
 flowchart TB
     User[User] -->|StatefulSet + TrainingRun| Run[TrainingRun Controller]
     Collector[Spot Risk Collector] -->|SpotRiskProfile.status| Run
-    Run -->|TrainingCapacity.spec| Capacity[TrainingCapacity Controller]
+    Run -->|Initial TrainingCapacity.spec| Capacity[TrainingCapacity Controller]
     Capacity -->|NodeProvision| Provider[Resource provisioning system]
     Provider --> Nodes[GPU nodes]
     Run -->|TrainingTransition| Transition[TrainingTransition Controller]
+    Transition -->|Replacement TrainingCapacity.spec| Capacity
+    Transition -->|Target placement| Karmada
     Transition -->|Checkpoint / RestoreRequest| Backend[Checkpoint and restore system]
     Coordinator[Checkpoint Coordinator] -->|FluidCRMigration schedule| Backend
     Run -->|PropagationPolicy / OverridePolicy| Karmada[Karmada]
@@ -67,24 +69,22 @@ flowchart TB
 
 ### 2.1 The important Run / Capacity / Transition boundary
 
-“Transition manages replacement” is a high-level description, not ownership of every API write. In the current implementation, Run creates immutable transition intent **before** adding target allocations. Run then executes that intent by updating Capacity, placement and execution permits. Transition checks target readiness, requests checkpoint/restore and records progress. Capacity implements requested VM lifecycle effects.
+Run decides **whether** a transition is needed and creates TrainingTransition. It persists `TrainingRun.status.transitionControl = {name, uid, handedOffAt}`. From that point, Transition controls the entire operation. Run performs no placement, capacity or execution-status writes until that exact transition has a current terminal receipt.
 
-| Action | Actual writer / executor |
+| Action | Writer / executor |
 |---|---|
-| Create TrainingTransition | TrainingRun Controller |
-| Append target allocations / request source retirement | TrainingRun Controller updates TrainingCapacity.spec.allocations |
-| Create VM / report qualified node | Provisioning system after Capacity creates and dispatches NodeProvision |
-| Request transition checkpoint and RestoreRequest | TrainingTransition Controller |
-| Change workload placement / issue target execution permit | TrainingRun Controller, after checking backend Prepared and source-fence evidence |
-| Verify restored training | Restore system, then Run independently checks current all-rank progress |
-| Retire old VM allocations | Run requests Retire; Capacity and provisioning system execute it |
-| Complete TrainingTransition | Transition Controller checks verified restore, Run receipt and required cleanup |
+| Initial capacity / initial placement / policy decisions | TrainingRun Controller |
+| Create immutable TrainingTransition and hand off control | TrainingRun Controller |
+| Add replacement allocations / fence or retire source allocations | TrainingTransition Controller updates TrainingCapacity.spec.allocations |
+| Create, observe, fence and terminate VMs | TrainingCapacity Controller → provisioning system |
+| Target checks / transition Checkpoint / RestoreRequest | TrainingTransition Controller |
+| Target placement / exact Pod execution permission | TrainingTransition Controller after backend Prepared and source fencing |
+| Verify restored progress / record recovery cost evidence | Backend verification, then Transition all-rank progress checks |
+| Complete and return control | Transition confirms cleanup and marks Completed; Run acknowledges the same UID and resumes policy evaluation |
 
-Transition is not an admission interceptor that blocks an arbitrary Capacity edit. Safety is implemented by ownership/immutable contracts, Run sequencing, and evidence checks. The code distributes transition control between Run and Transition; it does not place the entire transition state machine in Transition alone.
+This is a persisted handoff between reconcile loops, not a controller that intercepts arbitrary administrator edits. Missing, failed or conflicting transitions do not silently release control. Coordinator continues to own only `TrainingRun.status.checkpoint`; optimistic status writes preserve this field and reject stale execution decisions.
 
-Internal modules are ordinary functions within these reconcile loops: Run uses `ObserveWorkload`, `transitionTrigger`, `reconcileTransitionIntent` and completion/placement helpers; Capacity uses allocation/template/fence checks; Transition uses `prepareTargets`, `ensureTransitionCheckpoint` and archive/restore checks. These names do not represent additional deployed controllers.
-
-Run owns its general status; Coordinator separately owns `TrainingRun.status.checkpoint`. The Run status writer preserves that sibling field during optimistic updates. This is a deliberate shared-resource / separate-field contract, not two controllers independently replacing the entire status.
+Run modules include `ObserveWorkload`, `transitionTrigger` and `reconcileTransitionControl`. Transition modules include `reconcileTransitionExecution`, `prepareTargets`, `ensureTransitionCheckpoint` and restore/archive validation. Capacity modules perform provider lifecycle and receipt validation. These are functions in their respective controllers, not additional deployments.
 
 <a id="inventory"></a>
 
@@ -156,19 +156,20 @@ Immutable Run inputs include workloadRef, onPremiseCluster, worldSize, mode, exe
 | workloadUID / selectedCluster / committedCluster | Bound source template identity, current scheduling selection and admitted execution member. Selection alone is not a start permit. |
 | gpuShortage / shortageSince / cloudEligible | Observed shortage, its time anchor and whether cloud initial placement is eligible. |
 | initialCapacityUID / activeAllocations | Capacity identity and the currently admitted allocation subset. |
-| executionPermit | Run-issued cluster/workload/member-workload/Pod UID grant checked by the init helper. |
+| executionPermit | Initial Run-issued, or during a transition Transition-issued, cluster/workload/member-workload/Pod UID grant checked by the init helper. |
 | initialCloudPolicy / resourcePolicyObservation | Initial and subsequent policy evidence; the latter contains decision and input/measurement receipts when available. |
 | checkpoint | Coordinator-owned phase, intervalSeconds, policyEvidence and archiveEvidence. Scheduled is not durable completion. |
+| transitionControl | Durable ownership token: transition name/UID/handoff time. |
 | activeTransition / lastVerifiedTransitionUID / policyRecovery | Transition identity and validated recovery timing used for later policy evaluation. |
 | commonStep / trainingStartedAt / completionEvidence | Verified progress/start/completion observations. Completion does not prove model convergence or output durability. |
 
-Source: [Run schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/config/framework/trainingruns.yaml) · [reconcile loop](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/run_controller.go) · [field-partitioned status writes](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/run_status.go)
+Source: [Run schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/config/framework/trainingruns.yaml) · [reconcile loop](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/run_controller.go) · [field-partitioned status writes](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/run_status.go)
 
 <a id="capacity"></a>
 
 ## 5. TrainingCapacity — owned cloud allocation intent
 
-Run creates this child object and remains its spec writer. Capacity translates the spec into NodeProvision objects; it neither chooses the risk policy nor restores a model. Each allocation represents one VM request in the current framework path.
+Run creates the initial object; during the UID-bound handoff Transition owns allocation changes. Capacity translates the spec into NodeProvision objects; it neither chooses the risk policy nor restores a model. Each allocation represents one VM request in the current framework path.
 
 | Field | Meaning |
 |---|---|
@@ -185,7 +186,7 @@ Capacity first creates a Karmada NodeProvision, records its origin UID and dispa
 
 For four training ranks, four old workers plus four prepared replacement workers can require maxWorkers=8 temporarily. The limit includes preparing and unconfirmed retiring allocations; it is not the number of active training ranks. The framework also does not own unrelated member GPU nodes just because they exist.
 
-Source: [Capacity schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/config/framework/trainingcapacities.yaml) · [allocation reconciliation](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/capacity_controller.go) · [fence authorization](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/capacity_fence.go)
+Source: [Capacity schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/config/framework/trainingcapacities.yaml) · [allocation reconciliation](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/capacity_controller.go) · [fence authorization](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/capacity_fence.go)
 
 <a id="transition"></a>
 
@@ -207,7 +208,7 @@ Transition checks exact target nodes, workload image/GPU/NFS preparation, and th
 
 Useful status fields: phase/message/observedGeneration/observedAt, targetReadyAt, checkpointSelection, checkpointRef, restoreRequestUID and completedAt. Representative phases include PreparingTarget, CheckpointRequired, Restoring, Prepared, AwaitingTrainingProgress, RetiringSource and Completed. Prepared permits the Run controller to consider release; it is not completed recovery. Completed additionally requires Run-verified progress and required source cleanup.
 
-Source: [Transition schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/config/framework/trainingtransitions.yaml) · [immutable identity contract](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/transition_contract.go) · [Transition controller](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/transition_controller.go) · [Run-side transition actuator](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/run_transition.go)
+Source: [Transition schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/config/framework/trainingtransitions.yaml) · [immutable identity contract](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_contract.go) · [Transition controller](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_controller.go) · [Transition execution actuator](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_execution.go)
 
 <a id="risk"></a>
 
@@ -229,7 +230,7 @@ Read `status.ready`, `lambdaPerHour`, `observedAt`, `validUntil`, `source`, `rea
 
 In the default policy, the hourly group proxy λ and horizon H (in hours) produce uninterrupted probability exp(−λH). The code converts forecastSeconds to hours, compares that throughput proxy with alpha and later also evaluates valid measured group-loss evidence. It does not multiply this group hazard again by rank count or divide it by the trace probe size. Missing data is not λ=0. Collector polling every minute is also not a new hourly prediction every minute.
 
-Source: [Risk schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/config/crd/spotriskprofiles.yaml) · [collector status/data contracts](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/collector/inputs.go) · [default policy](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/policy/desai_group.go)
+Source: [Risk schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/config/crd/spotriskprofiles.yaml) · [collector status/data contracts](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/collector/inputs.go) · [default policy](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/policy/desai_group.go)
 
 <a id="runtime"></a>
 
@@ -265,7 +266,7 @@ Checkpoint step originates in the FluidCR per-rank immutable-round receipt and i
 
 Recovery time is persisted in TrainingRun.status.policyRecovery after verified restore and current all-rank progress. It is the elapsed transition-request-to-progress proxy, including orchestration/preparation, not pure restore API time. Expected rework uses (current common step − saved common step) × valid measured iteration time. Without aligned, fresh checkpoint/runtime/recovery evidence, the cost condition stays unavailable and the initial risk/price condition remains in use.
 
-Source: [Runtime schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/config/crd/trainingruntimes.yaml) · [member HTTP collection](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/member/runtime.go) · [saved-step receipts](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/member/checkpoint_progress.go) · [Run observation gates](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/observation.go) · [cost evidence](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/group_economics.go)
+Source: [Runtime schema](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/config/crd/trainingruntimes.yaml) · [member HTTP collection](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/member/runtime.go) · [saved-step receipts](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/member/checkpoint_progress.go) · [Run observation gates](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/observation.go) · [cost evidence](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/group_economics.go)
 
 <a id="backend"></a>
 
@@ -298,7 +299,7 @@ Inspect observedGeneration, phase, currentRun/lastSuccessfulCheckpoint reference
 | RestorePlan.spec.requestUID / groupRestore / pods | Bind member execution to the exact request, operation and archive/node mappings. |
 | Restore status: sourceFences / groupControl / verification | Source deletion/fence receipts, prepare/resume Job and NFS identity, and final verified checkpoint/progress evidence. |
 
-The backend fences the source world, prepares exact archives/nodes and publishes Prepared evidence. Run then permits target placement/execution. After resume, the backend requires a complete exact-UID runtime world and two increasing samples observed after resume before Verified. Run independently checks progress before old capacity retirement. An unreachable source cannot be treated as fenced merely because its cluster is NotReady.
+The backend fences the source world, prepares exact archives/nodes and publishes Prepared evidence. Transition then permits target placement/execution. After resume, the backend requires a complete exact-UID runtime world and two increasing samples observed after resume before Verified. Transition independently checks progress before old capacity retirement. An unreachable source cannot be treated as fenced merely because its cluster is NotReady.
 
 <a id="provisioning"></a>
 
@@ -338,10 +339,10 @@ PVMetadata carries workloadRef/sourceCluster and observed PV/PVC identity, inclu
 
 1. Collector writes current risk and independent price evidence to SpotRiskProfile.
 2. Run records resourcePolicyObservation; Coordinator independently reevaluates checkpoint timing. A changed interval alone does not create a VM transition.
-3. If the deployed market must change, Run creates immutable TrainingTransition before adding its new allocations to Capacity.
+3. If the deployed market must change, Run creates immutable TrainingTransition and hands off control before Transition adds new allocations to Capacity.
 4. Capacity prepares target VMs. Transition runs image/GPU/NFS checks and requests a fresh planned checkpoint, then RestoreRequest.
-5. The restore system prepares the fenced group; Run validates Prepared evidence, changes placement and issues target permits.
-6. After Verified plus fresh all-rank progress, Run requests old allocations Retire. Capacity/provider clean them up; Transition confirms completion.
+5. The restore system prepares the fenced group; Transition validates Prepared evidence, changes placement and issues target permits.
+6. After Verified plus fresh all-rank progress, Transition requests old allocations Retire. Capacity/provider clean them up; Transition confirms completion.
 
 <a id="failure"></a>
 
@@ -405,4 +406,4 @@ Core framework source links above are pinned to the reviewed commit. External re
 - [PV metadata API](https://github.com/GProjectdev/Karmada_with_PVMigration/blob/b1f5ffe03d4761cab4c8cbaab0a55f85abe1e629/api/v1alpha1/pvmetadata_types.go)
 - [PV migration API](https://github.com/GProjectdev/Karmada_with_PVMigration/blob/b1f5ffe03d4761cab4c8cbaab0a55f85abe1e629/api/v1alpha1/pvmigration_types.go)
 
-Additional framework paths: [native placement](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/run_controller.go) · [cloud node placement overrides](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/cloud_placement.go) · [target storage/image/GPU checks](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/transition_preparation.go) · [checkpoint archive publication](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/checkpoint_archive.go) · [checkpoint cost measurements](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/checkpoint_cost.go) · [execution grants](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/5489397fbfb642fe5f4cf82a7902adc2f8698e36/internal/framework/execution_gate.go)
+Additional framework paths: [native placement](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/run_controller.go) · [cloud node placement overrides](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/cloud_placement.go) · [target storage/image/GPU checks](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/transition_preparation.go) · [checkpoint archive publication](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/checkpoint_archive.go) · [checkpoint cost measurements](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/checkpoint_cost.go) · [execution grants](https://github.com/GProjectdev/HybridSpotVM_ManagementSystem/blob/v8.0/internal/framework/execution_gate.go)
