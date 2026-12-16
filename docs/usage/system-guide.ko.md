@@ -221,7 +221,7 @@ spec:
     allowed: false
 ```
 
-승인된 클라우드 실행에는 mode를 Execute로 바꾸고 executionGate를 활성화하며 cloud.allowed, cluster, templateRef, riskProfileRef, maxWorkers와 RFC3339 절대 종료시각을 지정한다. 4-Rank 전체 교체에는 기존 4대와 준비 4대를 합쳐 일시적으로 8대가 필요할 수 있다. 계정 Quota에는 다른 사용량도 포함해야 한다. Failover가 필요하면 별도로 활성화한다. 이 설정은 실제 Workload·컨트롤러 배포와 함께 검토해야 한다.
+승인된 클라우드 실행에는 처음부터 mode=Execute와 executionGate=true로 설정한 새 Run을 검토하여 생성하고 cloud.allowed, cluster, templateRef, riskProfileRef, maxWorkers와 RFC3339 절대 종료시각을 지정한다. mode와 executionGate는 변경 불가이므로 기존 Observe 예제를 Patch하여 Execute로 바꾸지 않는다. 4-Rank 전체 교체에는 기존 4대와 준비 4대를 합쳐 일시적으로 8대가 필요할 수 있다. 계정 Quota에는 다른 사용량도 포함해야 한다. Failover가 필요하면 별도로 활성화한다. 실제 Workload·컨트롤러 배포와 함께 검토하며, 필드의 담당 주체와 변경 불가 조건은 [컴포넌트·CRD 설명](../reference/components-and-crds.ko.md#trainingrun)을 참고한다.
 
 TrainingRun의 운영 요구사항과 Karmada PropagationPolicy를 혼동하지 않는다. TrainingRun은 학습 실행 의도와 수명주기 조건을, Karmada 정책은 배치와 전파를 표현한다. 프레임워크가 둘을 연결한다.
 

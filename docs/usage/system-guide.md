@@ -221,7 +221,7 @@ spec:
     allowed: false
 ```
 
-For approved cloud execution, change mode to Execute, enable executionGate, and supply cloud.allowed, cluster, templateRef, riskProfileRef, maxWorkers and an absolute RFC3339 deadline. A 4-rank full replacement can require 8 owned workers temporarily (4 old + 4 prepared); account quotas must also include unrelated usage. Enable failover separately when that behavior is desired. These settings must be reviewed together with the actual workload and controller deployment.
+For approved cloud execution, create a new reviewed Run with mode=Execute and executionGate=true from the outset, and supply cloud.allowed, cluster, templateRef, riskProfileRef, maxWorkers and an absolute RFC3339 deadline. Mode and executionGate are immutable: do not patch the existing Observe example into Execute. A 4-rank full replacement can require 8 owned workers temporarily (4 old + 4 prepared); account quotas must also include unrelated usage. Enable failover separately when that behavior is desired. Review these settings with the actual workload and controller deployment. See the [component and CRD reference](../reference/components-and-crds.md#trainingrun) for field ownership and immutable inputs.
 
 Do not confuse TrainingRun operating requirements with Karmada PropagationPolicy. TrainingRun expresses training intent and lifecycle constraints; Karmada policy expresses placement and propagation. The framework connects the two.
 

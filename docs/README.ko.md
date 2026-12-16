@@ -15,6 +15,14 @@
 컨트롤러별 제어 범위, 사전 조건, 사용자 리소스, 상태 확인과 커스터마이즈를 설명한다.
 현재 Checkpoint/Restore 연계는 FluidCR을 대상으로 하므로 다른 시스템에는 커스터마이즈가 필요하다.
 
+## 컴포넌트와 API 리소스
+
+- [컴포넌트·CRD와 제어 흐름 — 한국어](reference/components-and-crds.ko.md)
+- [Controllers, CRDs and control flow — English](reference/components-and-crds.md)
+
+각 리소스의 생성 주체, spec·status 갱신 주체, 컨트롤러가 읽는 필드와
+학습 작업의 동작 순서를 이해하려면 이 문서부터 읽는다.
+
 ## 운영 문서
 
 - [제한된 인증정보의 갱신·복구](operations/credential-rotation-operations.md)

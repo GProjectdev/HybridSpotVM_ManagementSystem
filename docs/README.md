@@ -17,6 +17,14 @@ The guides explain controller ownership, prerequisites, user resources, status
 checks and customization. The checkpoint/restore integration currently targets
 FluidCR; another backend requires customization.
 
+## Components and API resources
+
+- [Controllers, CRDs and control flow — English](reference/components-and-crds.md)
+- [컴포넌트·CRD와 제어 흐름 — 한국어](reference/components-and-crds.ko.md)
+
+Use this reference to follow who creates each resource, who writes its spec/status,
+which fields a controller reads, and how a training job moves through the system.
+
 ## Operations
 
 - [Scoped credential rotation and recovery](operations/credential-rotation-operations.md)

@@ -25,6 +25,7 @@ replace Kubernetes or require a fork of upstream Karmada.
 ## Start here
 
 - [Documentation index and historical archive](docs/README.md)
+- [Components, CRDs and control flow](docs/reference/components-and-crds.md)
 
 - **[Complete system and repository usage guide](docs/usage/system-guide.md)**:
   architecture, dependencies, repository setup, user resources, workflows,
