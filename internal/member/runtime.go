@@ -22,16 +22,24 @@ import (
 )
 
 type RuntimeObservation struct {
-	GlobalStep           int64                  `json:"globalStep"`
-	CheckpointID         string                 `json:"checkpointID"`
-	Rank                 int64                  `json:"rank"`
-	WorldSize            int64                  `json:"worldSize"`
-	ObservedAt           string                 `json:"observedAt"`
-	State                string                 `json:"state"`
-	IterationTimeSeconds *float64               `json:"iterationTimeSeconds,omitempty"`
-	IterationMeasurement *IterationMeasurement  `json:"iterationMeasurement,omitempty"`
-	WorkerSession        string                 `json:"workerSession,omitempty"`
-	SurvivorResume       map[string]interface{} `json:"survivorResume,omitempty"`
+	CheckpointProgress   *CheckpointProgressObservation `json:"checkpointProgress,omitempty"`
+	Completion           *CompletionObservation         `json:"completion,omitempty"`
+	GlobalStep           int64                          `json:"globalStep"`
+	CheckpointID         string                         `json:"checkpointID"`
+	Rank                 int64                          `json:"rank"`
+	WorldSize            int64                          `json:"worldSize"`
+	ObservedAt           string                         `json:"observedAt"`
+	State                string                         `json:"state"`
+	IterationTimeSeconds *float64                       `json:"iterationTimeSeconds,omitempty"`
+	IterationMeasurement *IterationMeasurement          `json:"iterationMeasurement,omitempty"`
+	WorkerSession        string                         `json:"workerSession,omitempty"`
+	SurvivorResume       map[string]interface{}         `json:"survivorResume,omitempty"`
+}
+type CompletionObservation struct {
+	PodUID     string `json:"podUID"`
+	NodeName   string `json:"nodeName"`
+	ExitCode   *int32 `json:"exitCode"`
+	FinishedAt string `json:"finishedAt"`
 }
 type RuntimeReconciler struct {
 	client.Client
@@ -47,10 +55,15 @@ func (r *RuntimeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 		return ctrl.Result{}, nil
 	}
 	status := map[string]interface{}{"observedGeneration": o.GetGeneration(), "observedAt": resource.Timestamp(time.Now()), "readyRanks": int64(0), "phase": "Collecting"}
+	if err := recordRuntimeOrigin(o, status); err != nil {
+		status["phase"], status["message"] = "Unavailable", err.Error()
+		return ctrl.Result{RequeueAfter: 5 * time.Second}, resource.SetStatus(ctx, r.Client, o, status)
+	}
 	collectErr := r.collect(ctx, o.GetNamespace(), resource.String(o, "spec", "workloadRef", "name"), resource.String(o, "spec", "workloadRef", "uid"), resource.Int(o, "spec", "expectedWorldSize"), resource.Int(o, "spec", "port"), status)
 	if collectErr != nil {
 		status["phase"] = "Unavailable"
 		status["message"] = collectErr.Error()
+		retainUnavailableCheckpointProgress(o, status)
 		status["readyRanks"] = int64(0)
 		// Identity remains useful for fencing, but must never imply healthy ranks.
 		if _, captured := status["sourcePods"]; !captured && resource.String(o, "status", "sourceWorldUID") == resource.String(o, "spec", "workloadRef", "uid") {
@@ -62,6 +75,7 @@ func (r *RuntimeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ct
 	} else {
 		previous, _, _ := unstructured.NestedSlice(o.Object, "status", "pods")
 		attachPreviousObservations(status["pods"].([]interface{}), previous)
+		retainCheckpointProgress(o, status)
 	}
 	if err := resource.SetStatus(ctx, r.Client, o, status); err != nil {
 		return ctrl.Result{}, err
@@ -136,8 +150,11 @@ func (r *RuntimeReconciler) collect(ctx context.Context, ns, name, originUID str
 	seen := map[int64]bool{}
 	samples := []interface{}{}
 	timings := []RuntimeObservation{}
+	progress := []CheckpointProgressObservation{}
 	var minStep int64
 	var checkpoint string
+	completedRanks := int64(0)
+	pausedRanks := int64(0)
 	h := r.HTTP
 	if h == nil {
 		h = &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -187,8 +204,22 @@ func (r *RuntimeReconciler) collect(ctx context.Context, ns, name, originUID str
 		if sample.GlobalStep == 0 {
 			return fmt.Errorf("pod %s has not completed its first optimizer update", pod.Name)
 		}
-		if sample.State != "Running" || sample.WorldSize != expected || sample.Rank < 0 || sample.Rank >= expected || sample.GlobalStep < 0 || seen[sample.Rank] {
+		if (sample.State != "Running" && sample.State != "Completed" && sample.State != "CheckpointReady") || sample.WorldSize != expected || sample.Rank < 0 || sample.Rank >= expected || sample.GlobalStep < 0 || seen[sample.Rank] {
 			return fmt.Errorf("pod %s invalid rank membership", pod.Name)
+		}
+		if sample.State == "CheckpointReady" {
+			pausedRanks++
+		}
+		if sample.State == "Completed" {
+			proof := sample.Completion
+			if proof == nil || proof.ExitCode == nil || *proof.ExitCode != 0 || proof.PodUID != string(pod.UID) || proof.NodeName != pod.Spec.NodeName || proof.NodeName == "" {
+				return fmt.Errorf("pod %s missing successful completion identity", pod.Name)
+			}
+			finished, e := time.Parse(time.RFC3339Nano, proof.FinishedAt)
+			if e != nil || finished.After(stamp) || (!pod.CreationTimestamp.IsZero() && finished.Before(pod.CreationTimestamp.Time)) {
+				return fmt.Errorf("pod %s invalid completion timestamp", pod.Name)
+			}
+			completedRanks++
 		}
 		effectiveCheckpoint := sample.CheckpointID
 		if receipt := sample.SurvivorResume; receipt != nil {
@@ -214,11 +245,18 @@ func (r *RuntimeReconciler) collect(ctx context.Context, ns, name, originUID str
 			}
 		}
 		seen[sample.Rank] = true
+		if validCheckpointProgress(sample, effectiveCheckpoint, pod, time.Now()) {
+			progress = append(progress, *sample.CheckpointProgress)
+		}
 		entry := map[string]interface{}{"name": pod.Name, "uid": string(pod.UID), "rank": sample.Rank, "nodeName": pod.Spec.NodeName, "globalStep": sample.GlobalStep, "checkpointID": sample.CheckpointID, "observedAt": sample.ObservedAt}
 		if sample.SurvivorResume != nil {
 			entry["survivorResume"] = sample.SurvivorResume
 		}
 		entry["workerSession"] = sample.WorkerSession
+		entry["state"] = sample.State
+		if sample.Completion != nil && sample.State == "Completed" {
+			entry["completion"] = map[string]interface{}{"podUID": sample.Completion.PodUID, "nodeName": sample.Completion.NodeName, "exitCode": int64(0), "finishedAt": sample.Completion.FinishedAt}
+		}
 		if validIterationMeasurement(sample, time.Now()) {
 			entry["iterationMeasurement"] = sample.IterationMeasurement.status()
 		}
@@ -229,13 +267,39 @@ func (r *RuntimeReconciler) collect(ctx context.Context, ns, name, originUID str
 		return fmt.Errorf("expected %d ranks, observed %d", expected, len(samples))
 	}
 	status["pods"] = samples
-	status["readyRanks"] = expected
+	status["readyRanks"] = expected - completedRanks
+	status["completedRanks"] = completedRanks
 	status["worldSize"] = expected
 	status["globalStep"] = minStep
 	status["checkpointID"] = checkpoint
 	status["phase"] = "Running"
+	if completedRanks == expected {
+		status["phase"] = "Completed"
+	} else if completedRanks > 0 {
+		status["phase"] = "Completing"
+	}
 	status["workloadUID"] = originUID
 	status["memberWorkloadUID"] = string(sts.UID)
+	if pausedRanks > 0 {
+		status["phase"], status["readyRanks"] = "Checkpointing", int64(0)
+		if pausedRanks == expected && checkpoint != "" {
+			aligned := true
+			identities := map[string]interface{}{}
+			for _, sample := range timings {
+				if sample.GlobalStep != minStep {
+					aligned = false
+				}
+			}
+			for _, raw := range samples {
+				v := raw.(map[string]interface{})
+				identities[v["name"].(string)] = v["uid"]
+			}
+			if aligned {
+				status["checkpointProgress"] = map[string]interface{}{"checkpointID": checkpoint, "commonStep": minStep, "worldSize": expected, "workloadUID": originUID, "memberWorkloadUID": string(sts.UID), "pods": identities, "observedAt": time.Now().UTC().Format(time.RFC3339Nano)}
+			}
+		}
+	}
+	aggregateCheckpointProgress(status, progress, expected)
 	aggregateIterationTiming(status, timings, time.Now())
 	return nil
 }
@@ -265,4 +329,20 @@ func sourcePodIdentities(sts *appsv1.StatefulSet, pods *corev1.PodList, expected
 }
 func SetupRuntime(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).Named("training-runtime").WithEventFilter(predicate.GenerationChangedPredicate{}).For(resource.Object("TrainingRuntime")).Complete(&RuntimeReconciler{Client: mgr.GetClient()})
+}
+
+// Kubernetes generations are local to each API server. Preserve the member
+// observedGeneration and separately attest the Karmada template identity.
+func recordRuntimeOrigin(o *unstructured.Unstructured, status map[string]interface{}) error {
+	a := o.GetAnnotations()
+	uid, generation := a["resourcetemplate.karmada.io/uid"], a["resourcetemplate.karmada.io/generation"]
+	if uid == "" && generation == "" {
+		return nil
+	}
+	n, err := strconv.ParseInt(generation, 10, 64)
+	if uid == "" || err != nil || n < 1 {
+		return fmt.Errorf("invalid Karmada runtime template identity")
+	}
+	status["observedTemplateUID"], status["observedTemplateGeneration"] = uid, n
+	return nil
 }

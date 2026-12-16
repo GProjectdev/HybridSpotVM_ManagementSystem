@@ -1,0 +1,33 @@
+# Non-executing example: configure real HTTPS endpoints, Secret and approved
+# server-side collection contract before applying. Does not authorize GPU spend.
+apiVersion: training.dcnlab.com/v1alpha1
+kind: SpotRiskProfile
+metadata:
+  name: seoul-g5-collected
+  namespace: training-system
+spec:
+  provider: AWS
+  region: ap-northeast-2
+  availabilityZone: ap-northeast-2c
+  instanceType: g5.2xlarge
+  pollSeconds: 60
+  maxAgeSeconds: 3600
+  collection:
+    endpoint: https://collection.example.invalid:8443
+    datasetKey: seoul-g5
+    minSamples: 2689 # four weeks at 15-minute spacing, including first endpoint
+    minHistorySeconds: 2419200
+    maxSampleAgeSeconds: 3600
+    credentialSecretRef:
+      name: availability-collector-auth
+      key: token
+  paperEstimator:
+    method: sarima
+    feedEndpoint: https://estimator.example.invalid/feed
+    rollingMeanHours: 3
+    retrainWindowWeeks: 4
+    seasonalPeriodHours: 24
+  pricing:
+    source: aws
+    pollSeconds: 900
+    maxAgeSeconds: 3600

@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Paper-method SARIMA risk feed for SpotRiskProfile paperEstimator.
 
 Implements the preprocessing described in Cost-Efficient Training and
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import hashlib
 import math
 import ssl
 from dataclasses import dataclass
@@ -70,6 +71,8 @@ class AvailabilityTrace:
     gap_seconds: int
     risk_population: int
     start_time: datetime | None = None
+    data_sha256: str = ""
+    hazard_basis: str = "per-instance-approximation"
 
 
 def parse_timestamp(value: str) -> datetime:
@@ -112,6 +115,12 @@ def load_availability_trace(path: Path) -> AvailabilityTrace:
         raise ValueError("metadata must be an object when present")
 
     population = risk_population_from(raw, metadata)
+    data_hash = hashlib.sha256(json.dumps(raw,sort_keys=True,separators=(",",":"),ensure_ascii=False,allow_nan=False).encode()).hexdigest()
+    basis = metadata.get("hazardBasis", "per-instance-approximation")
+    if basis not in ("group-proxy", "per-instance-approximation"):
+        raise ValueError("unknown hazard basis")
+    if basis == "group-proxy" and population != 1:
+        raise ValueError("group proxy must not be divided by request count")
 
     if isinstance(raw.get("data"), list):
         counts = [finite_nonnegative_int(v, f"data[{idx}]") for idx, v in enumerate(raw["data"])]
@@ -120,7 +129,7 @@ def load_availability_trace(path: Path) -> AvailabilityTrace:
         if not isinstance(start_value, str):
             raise ValueError("metadata.start_time is required for data[] traces")
         start_time = parse_timestamp(start_value)
-        return validate_trace(AvailabilityTrace(counts=counts, gap_seconds=gap, risk_population=population, start_time=start_time))
+        return validate_trace(AvailabilityTrace(counts=counts, gap_seconds=gap, risk_population=population, start_time=start_time, data_sha256=data_hash, hazard_basis=basis))
 
     availability = raw.get("availability")
     if not isinstance(availability, list):
@@ -143,7 +152,7 @@ def load_availability_trace(path: Path) -> AvailabilityTrace:
     gap_seconds = int((timestamps[1] - timestamps[0]).total_seconds())
     if any(int((timestamps[i] - timestamps[i - 1]).total_seconds()) != gap_seconds for i in range(2, len(timestamps))):
         raise ValueError("availability timestamps must have a fixed sampling gap")
-    return validate_trace(AvailabilityTrace(counts=counts, gap_seconds=gap_seconds, risk_population=population, start_time=timestamps[0]))
+    return validate_trace(AvailabilityTrace(counts=counts, gap_seconds=gap_seconds, risk_population=population, start_time=timestamps[0], data_sha256=data_hash, hazard_basis=basis))
 
 
 def validate_trace(trace: AvailabilityTrace) -> AvailabilityTrace:
@@ -262,6 +271,8 @@ def feed_payload(input_path: Path, config: EstimatorConfig, now: datetime | None
         "observedAt": observed_at.isoformat().replace("+00:00", "Z"),
         "validUntil": valid_until.isoformat().replace("+00:00", "Z"),
         "source": {
+            "availabilityDataSHA256": trace.data_sha256,
+            "hazardBasis": trace.hazard_basis,
             "type": "paper-sarima",
             "provenance": "paper-availability-count-sarima",
             "rollingMeanHours": config.rolling_mean_hours,
@@ -273,7 +284,7 @@ def feed_payload(input_path: Path, config: EstimatorConfig, now: datetime | None
             "riskPopulation": trace.risk_population,
             "maxLambdaPerHour": config.max_lambda_per_hour,
             "aggregateForecastPreemptionsPerHour": aggregate_forecast_per_hour,
-            "perInstanceLambdaApproximation": "approximate aggregateForecastPreemptionsPerHour/riskPopulation; risk_population must represent the at-risk population for this feed",
+            "perInstanceLambdaApproximation": ("none; aggregate group availability proxy" if trace.hazard_basis == "group-proxy" else "approximate aggregateForecastPreemptionsPerHour/riskPopulation; risk_population must represent the at-risk population for this feed"),
             "lastObservedHourStart": last_observed_hour_start.isoformat().replace("+00:00", "Z"),
             "forecastTargetHour": forecast_target.isoformat().replace("+00:00", "Z"),
         },

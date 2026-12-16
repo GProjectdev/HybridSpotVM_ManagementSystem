@@ -1,0 +1,8 @@
+{
+  "datasetKey": "seoul-g5",
+  "target": {"provider": "AWS", "region": "ap-northeast-2", "availabilityZone": "ap-northeast-2c", "instanceType": "g5.2xlarge"},
+  "minSamples": 2689,
+  "minHistorySeconds": 2419200,
+  "requestUID": "user-request-example",
+  "generation": 1
+}

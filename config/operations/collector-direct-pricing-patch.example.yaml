@@ -1,0 +1,19 @@
+# Optional deployment patch. Create a namespace-local Secret out of band, or
+# configure a workload IAM role instead. No credentials belong in this file.
+spec:
+  template:
+    spec:
+      containers:
+      - name: manager
+        env:
+        - name: AWS_REGION
+          value: ap-northeast-2
+        - name: AWS_ACCESS_KEY_ID
+          valueFrom:
+            secretKeyRef: {name: collector-readonly-aws, key: accessKeyId}
+        - name: AWS_SECRET_ACCESS_KEY
+          valueFrom:
+            secretKeyRef: {name: collector-readonly-aws, key: secretAccessKey}
+        - name: AWS_SESSION_TOKEN
+          valueFrom:
+            secretKeyRef: {name: collector-readonly-aws, key: sessionToken, optional: true}

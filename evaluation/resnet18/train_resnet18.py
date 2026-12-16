@@ -32,6 +32,7 @@ class Config:
     model: str = "resnet18"
     model_root: str = "/models/gpt2"
     sequence_length: int = 512
+    observation_control: str = None
 
 
 def parse_config(argv=None, environ=None):
@@ -41,6 +42,7 @@ def parse_config(argv=None, environ=None):
     parser.add_argument("--model-root", default=env.get("EVAL_MODEL_ROOT", "/models/gpt2"))
     parser.add_argument("--sequence-length", type=int, default=env.get("EVAL_SEQUENCE_LENGTH", "512"))
     parser.add_argument("--run-id", default=env.get("EVAL_RUN_ID", ""))
+    parser.add_argument("--observation-control", default=env.get("EVAL_OBSERVATION_CONTROL"))
     parser.add_argument("--goal-steps", type=int, default=env.get("EVAL_GOAL_STEPS", "10000"))
     parser.add_argument("--batch-size", type=int, default=env.get("EVAL_BATCH_SIZE", "128"))
     parser.add_argument("--seed", type=int, default=env.get("EVAL_SEED", "42"))
@@ -63,8 +65,13 @@ def parse_config(argv=None, environ=None):
         parser.error("RANK and WORLD_SIZE must be explicit integers; LOCAL_RANK defaults to 0")
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}", args.run_id):
         parser.error("EVAL_RUN_ID/--run-id must match the collector's 1-128 character run identifier")
-    if args.goal_steps < 1 or args.batch_size < 1:
-        parser.error("goal steps and per-rank batch size must be positive")
+    if args.observation_control:
+        if args.goal_steps != 0 or not os.path.isabs(args.observation_control):
+            parser.error("timed observation requires explicit goal-steps=0 and an absolute control-file path")
+    elif args.goal_steps < 1:
+        parser.error("goal steps must be positive for step-bounded training")
+    if args.batch_size < 1:
+        parser.error("per-rank batch size must be positive")
     if not 0 <= args.seed < 2**32:
         parser.error("seed must be in [0, 2**32)")
     if world < 1 or not 0 <= rank < world or local < 0:
@@ -85,11 +92,14 @@ class Events:
 
     def emit(self, event, global_step, **fields):
         if event not in {"worker_started", "restored", "step", "completed",
-                         "restore_audit_fresh", "restore_audit", "update_audit", "completion_audit"}:
+                         "restore_audit_fresh", "restore_audit", "update_audit", "completion_audit", "window_closed"}:
             raise ValueError("unknown evaluation event")
         if type(global_step) is not int or global_step < 0:
             raise ValueError("global_step must be a nonnegative integer")
         record = dict(fields)
+        if self.config.observation_control:
+            record["termination_mode"] = "externally_anchored_observation_window"
+            record["goal_steps_is_learning_target"] = False
         record.update(
             timestamp=datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
             global_step=global_step, rank=self.config.rank,
@@ -159,6 +169,8 @@ class TrainingData:
 
 def contract_digest(config, dataset_size):
     contract = asdict(config)
+    if not config.observation_control:
+        contract.pop("observation_control")
     for key in ("rank", "local_rank", "data_root"):
         contract.pop(key)
     for key in ("model", "model_root", "sequence_length"):
@@ -179,10 +191,13 @@ def resumed_step(fluidcr, optimizer, goal_steps):
 
 
 def train_updates(config, fluidcr, torch, model, optimizer, loader, device, events, audit=None):
-    step = resumed_step(fluidcr, optimizer, config.goal_steps)
+    from observation_window import step_limit
+    step = resumed_step(fluidcr, optimizer, step_limit(config))
     resume_evidence_pending = step > 0 and os.environ.get("EVAL_LIFECYCLE_EVENTS") == "1"
-    if step == config.goal_steps:
+    if not config.observation_control and step == config.goal_steps:
         return step
+    from observation_window import WindowBoundary
+    window = WindowBoundary(config, torch, device, events) if config.observation_control else None
     model.train()
     started = time.monotonic()
     # Implicit iteration bypasses FluidCR's builtins.iter/enumerate skip patches.
@@ -203,7 +218,7 @@ def train_updates(config, fluidcr, torch, model, optimizer, loader, device, even
         if audit is not None:
             audit.gradients()
         optimizer.step()
-        completed = resumed_step(fluidcr, optimizer, config.goal_steps)
+        completed = resumed_step(fluidcr, optimizer, step_limit(config))
         if completed != step + 1:
             raise RuntimeError("FluidCR must advance exactly one step per optimizer update")
         step = completed
@@ -227,6 +242,8 @@ def train_updates(config, fluidcr, torch, model, optimizer, loader, device, even
                 # Missing evidence remains missing; never change recovery behavior.
                 pass
             resume_evidence_pending = False
+        if window is not None and window.reached(step):
+            return step
         if step == config.goal_steps:
             return step
         started = time.monotonic()
@@ -234,12 +251,15 @@ def train_updates(config, fluidcr, torch, model, optimizer, loader, device, even
 
 
 def hold_completed(fluidcr, events, step):
-    # Completion is a collector contract, not launcher exit(0): StatefulSets
-    # restart exited containers. There are no optimizer rendezvous while idle.
+    # Legacy collectors keep the trainer alive. The framework launcher instead
+    # needs the application to exit(0), then holds the container itself and
+    # publishes the Pod-UID-bound completion receipt. Never hold both layers.
     if hasattr(signal, "SIGUSR1"):
         signal.signal(signal.SIGUSR1, signal.SIG_IGN)
     fluidcr.cancel_checkpoint_watchdog()
     events.emit("completed", step)
+    if os.environ.get("FLUIDCR_HOLD_ON_COMPLETE") == "1":
+        return
     while True:
         time.sleep(30)
 
@@ -311,7 +331,8 @@ def main(argv=None):
     else:
         optimizer = torch.optim.SGD(model.parameters(), lr=config.learning_rate,
                                    momentum=config.momentum, weight_decay=config.weight_decay)
-    step = resumed_step(fluidcr, optimizer, config.goal_steps)
+    from observation_window import step_limit
+    step = resumed_step(fluidcr, optimizer, step_limit(config))
     if not torch.equal(model._evaluation_contract.cpu(), expected_contract):
         raise RuntimeError("checkpoint run/configuration does not match EVAL_* settings")
     audit = None
@@ -326,7 +347,7 @@ def main(argv=None):
     if step > 0:
         events.emit("restored", step)
     sampler = StepBatchSampler(len(dataset), config.batch_size, config.world_size,
-                               config.rank, config.seed, step, config.goal_steps)
+                               config.rank, config.seed, step, step_limit(config))
     fluidcr.set_steps_per_epoch(sampler.steps_per_epoch)
     # A private loader generator prevents iterator construction consuming the
     # model's restored torch RNG stream. Augmentation has its own per-item RNG.

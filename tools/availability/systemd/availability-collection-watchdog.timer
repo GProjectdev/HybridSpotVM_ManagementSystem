@@ -1,0 +1,7 @@
+[Unit]
+Description=Check collection heartbeat and absolute deadline
+[Timer]
+OnBootSec=15
+OnUnitInactiveSec=30
+[Install]
+WantedBy=timers.target

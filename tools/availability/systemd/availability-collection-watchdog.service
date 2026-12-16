@@ -1,0 +1,8 @@
+[Unit]
+Description=Independent cleanup-only availability watchdog
+After=network-online.target
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/hybrid-training/tools/availability
+ExecStart=/opt/availability-venv/bin/python service.py watchdog --config /etc/availability-collection/service.json
+TimeoutStartSec=1000

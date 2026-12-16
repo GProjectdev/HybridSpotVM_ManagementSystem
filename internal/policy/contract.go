@@ -52,6 +52,7 @@ type WorkloadRef struct {
 }
 
 type RuntimeSnapshot struct {
+	CheckpointProgress   map[string]interface{}
 	IterationTimeSeconds float64
 	IterationMethod      string
 	IterationAggregation string
@@ -92,6 +93,10 @@ type PodRuntime struct {
 }
 
 type RiskSnapshot struct {
+	IndependentPrices    bool
+	PricesReady          bool
+	PriceObservedAt      string
+	PriceValidUntil      string
 	Name                 string
 	Generation           int64
 	ObservedGeneration   int64
@@ -129,6 +134,8 @@ type CapacityDefaults struct {
 }
 
 type CheckpointPolicy struct {
+	// GroupHazard means lambda already describes the whole recovery group.
+	GroupHazard         bool
 	Paper               PaperProfile
 	MinIntervalSeconds  int64
 	MaxIntervalSeconds  int64
@@ -151,6 +158,7 @@ type RiskBand struct {
 }
 
 type PolicyInput struct {
+	GroupEconomics  GroupEconomics
 	Suspended       bool
 	Namespace       string
 	PolicyName      string
@@ -169,9 +177,11 @@ type PolicyInput struct {
 	Checkpoint      CheckpointPolicy
 	Economics       EconomicsPolicy
 	VMPolicyMethod  string
+	GroupRisk       *GroupRiskPolicy
 }
 
 type Decision struct {
+	DesaiGroup                *DesaiGroupDecision `json:"desaiGroup,omitempty"`
 	DecisionStage             string
 	IntervalSource            string
 	PriceEvaluated            bool
@@ -190,6 +200,7 @@ type Decision struct {
 	VMPolicySource            string
 	VMPolicyStage             string
 	OnDemandHoldUntil         string
+	GroupRisk                 *GroupRiskDecision `json:"groupRisk,omitempty"`
 }
 
 func ReadPolicySpec(obj *unstructured.Unstructured) PolicyInput {
@@ -297,7 +308,19 @@ func ReadRuntimeStatus(obj *unstructured.Unstructured, sourceCluster string) Run
 			break
 		}
 	}
+	observed := nestedIntDefault(selected, 0, "status", "observedGeneration")
+	uid := nestedStringDefault(selected, "", "status", "observedTemplateUID")
+	templateGeneration := nestedIntDefault(selected, 0, "status", "observedTemplateGeneration")
+	if uid != "" || templateGeneration != 0 {
+		if uid != string(obj.GetUID()) || observed < 1 || templateGeneration < 1 {
+			observed = 0
+		} else {
+			observed = templateGeneration
+		}
+	}
+	checkpointProgress, _, _ := unstructured.NestedMap(selected, "status", "checkpointProgress")
 	return RuntimeSnapshot{
+		CheckpointProgress:   checkpointProgress,
 		IterationTimeSeconds: nestedFloatDefault(selected, 0, "status", "iterationTimeSeconds"),
 		IterationMethod:      nestedStringDefault(selected, "", "status", "iterationMeasurement", "method"),
 		IterationAggregation: nestedStringDefault(selected, "", "status", "iterationMeasurement", "aggregation"),
@@ -320,7 +343,7 @@ func ReadRuntimeStatus(obj *unstructured.Unstructured, sourceCluster string) Run
 		CheckpointID:         nestedStringDefault(selected, "", "status", "checkpointID"),
 		ReadyRanks:           nestedIntDefault(selected, 0, "status", "readyRanks"),
 		WorldSize:            nestedIntDefault(selected, 0, "status", "worldSize"),
-		ObservedGeneration:   nestedIntDefault(selected, 0, "status", "observedGeneration"),
+		ObservedGeneration:   observed,
 		Pods:                 readRuntimePods(selected),
 		ObservedAt:           nestedStringDefault(selected, "", "status", "observedAt"),
 	}
@@ -328,6 +351,10 @@ func ReadRuntimeStatus(obj *unstructured.Unstructured, sourceCluster string) Run
 
 func ReadRiskStatus(obj *unstructured.Unstructured) RiskSnapshot {
 	return RiskSnapshot{
+		IndependentPrices:    nestedStringDefault(obj.Object, "", "spec", "pricing", "source") == "aws",
+		PricesReady:          nestedBoolDefault(obj.Object, false, "status", "prices", "ready"),
+		PriceObservedAt:      nestedStringDefault(obj.Object, "", "status", "prices", "observedAt"),
+		PriceValidUntil:      nestedStringDefault(obj.Object, "", "status", "prices", "validUntil"),
 		Name:                 obj.GetName(),
 		Generation:           obj.GetGeneration(),
 		ObservedGeneration:   nestedIntDefault(obj.Object, 0, "status", "observedGeneration"),
@@ -350,11 +377,19 @@ func Decide(input PolicyInput, runtime RuntimeSnapshot, risk RiskSnapshot) Decis
 }
 
 func ValidateFixedComposition(input PolicyInput) error {
-	if input.VMPolicyMethod != "" && input.VMPolicyMethod != "legacy-survival" && input.VMPolicyMethod != "paper-eq6-7" {
+	if err := validateGroupRisk(input); err != nil {
+		return err
+	}
+	if input.VMPolicyMethod != "" && input.VMPolicyMethod != "legacy-survival" && input.VMPolicyMethod != "paper-eq6-7" && input.VMPolicyMethod != GroupRiskMethod && input.VMPolicyMethod != DesaiGroupMethod {
 		return fmt.Errorf("unsupported spec.policy.method")
 	}
 	if input.VMPolicyMethod == "paper-eq6-7" && (input.MinOnDemand < 0 || input.MinOnDemand > input.TargetWorkers || input.Economics.OnDemandDurationSeconds < 0 || input.Economics.OnDemandDurationSeconds > 86400) {
 		return fmt.Errorf("invalid paper policy minimum capacity or OD duration")
+	}
+	if input.VMPolicyMethod == DesaiGroupMethod {
+		if err := validateDesaiGroup(input); err != nil {
+			return err
+		}
 	}
 	if input.FixedOnDemand == nil {
 		return nil
@@ -373,9 +408,18 @@ func DecideAt(input PolicyInput, runtime RuntimeSnapshot, risk RiskSnapshot, now
 	if ValidateFixedComposition(input) != nil {
 		return Decision{DesiredWorkers: desired, Alpha: alpha, ForecastHorizonSeconds: horizonSeconds, ProvisioningBlocked: true, Reason: "invalid_spec"}
 	}
+	if !PricesFresh(risk, now) {
+		return Decision{ProvisioningBlocked: true, Reason: "prices_unavailable_or_expired"}
+	}
 	riskKnown := risk.Ready && finite(risk.LambdaPerHour) && risk.LambdaPerHour >= 0
 	if !riskKnown {
 		return Decision{DesiredWorkers: desired, Alpha: alpha, ForecastHorizonSeconds: horizonSeconds, LambdaPerHour: risk.LambdaPerHour, CheckpointIntervalSeconds: applyIntervalBounds(conservativeInterval(input.Checkpoint), input.Checkpoint), CostEvaluated: false, ProvisioningBlocked: true, Reason: "risk_unavailable"}
+	}
+	if input.VMPolicyMethod == GroupRiskMethod {
+		return decideGroupRisk(input, runtime, risk, now)
+	}
+	if input.VMPolicyMethod == DesaiGroupMethod {
+		return decideDesaiGroup(input, runtime, risk, now)
 	}
 	spot := maxStableSpotWorkers(desired, risk.LambdaPerHour, float64(horizonSeconds)/3600, alpha)
 	if input.VMPolicyMethod == "paper-eq6-7" {
@@ -478,10 +522,16 @@ func noSpotHazard(risk RiskSnapshot, spotWorkers int64) bool {
 func CheckpointIntervalDecision(checkpoint CheckpointPolicy, risk RiskSnapshot, runtime RuntimeSnapshot, spotWorkers int64, now time.Time) (int64, bool, string) {
 	interval, evaluated := AdaptiveCheckpointInterval(checkpoint, risk, runtime, spotWorkers, now)
 	source := "risk-band-bootstrap"
+	if checkpoint.GroupHazard {
+		source = "user-interval-awaiting-checkpoint-measurement"
+	}
 	if noSpotHazard(risk, spotWorkers) {
 		source = "hourly-risk-refresh-fallback"
 	} else if evaluated {
 		source = "checkpoint-cost-analytic"
+		if checkpoint.GroupHazard {
+			source = "synchronous-group-checkpoint-cost-analytic"
+		}
 		if checkpoint.Paper.Enabled {
 			source = "paper-equations-1-5-analytic"
 		}
@@ -506,6 +556,9 @@ func AdaptiveCheckpointInterval(checkpoint CheckpointPolicy, risk RiskSnapshot, 
 		return EstimateCheckpointIntervalSeconds(checkpoint, risk, runtime), false
 	}
 	lambdaJobPerSecond := risk.LambdaPerHour * float64(spotWorkers) / 3600
+	if checkpoint.GroupHazard {
+		lambdaJobPerSecond = risk.LambdaPerHour / 3600
+	}
 	lower, upper, err := checkpointIntervalBounds(checkpoint)
 	if err != nil {
 		return EstimateCheckpointIntervalSeconds(checkpoint, risk, runtime), false
@@ -585,6 +638,9 @@ func RuntimeReadyForCheckpoint(input PolicyInput, runtime RuntimeSnapshot, now t
 }
 
 func EstimateCheckpointIntervalSeconds(checkpoint CheckpointPolicy, risk RiskSnapshot, runtime RuntimeSnapshot) int64 {
+	if checkpoint.GroupHazard {
+		return applyIntervalBounds(checkpoint.MaxIntervalSeconds, checkpoint)
+	}
 	if runtime.WorldSize > 0 && runtime.ReadyRanks < runtime.WorldSize {
 		return applyIntervalBounds(60, checkpoint)
 	}
@@ -797,4 +853,14 @@ func maxInt64(a, b int64) int64 {
 		return a
 	}
 	return b
+}
+
+// Risk validity is separate: periodic checkpointing must not depend on prices.
+func PricesFresh(risk RiskSnapshot, now time.Time) bool {
+	if !risk.IndependentPrices {
+		return true
+	} // legacy feed validity uses risk validity
+	at, e := time.Parse(time.RFC3339Nano, risk.PriceObservedAt)
+	until, f := time.Parse(time.RFC3339Nano, risk.PriceValidUntil)
+	return risk.PricesReady && e == nil && f == nil && !at.After(now) && now.Before(until)
 }

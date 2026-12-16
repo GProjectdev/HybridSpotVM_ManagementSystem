@@ -1,0 +1,7 @@
+[Unit]
+Description=Poll durable availability collection queue
+[Timer]
+OnBootSec=30
+OnUnitInactiveSec=30
+[Install]
+WantedBy=timers.target

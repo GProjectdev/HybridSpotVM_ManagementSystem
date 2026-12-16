@@ -1,0 +1,249 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: trainingruns.training.dcnlab.com
+spec:
+  group: training.dcnlab.com
+  names:
+    kind: TrainingRun
+    listKind: TrainingRunList
+    plural: trainingruns
+    singular: trainingrun
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - name: Phase
+      type: string
+      jsonPath: .status.phase
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            type: object
+            properties:
+              workloadRef:
+                type: object
+                properties:
+                  name:
+                    type: string
+                    minLength: 1
+                    maxLength: 63
+                  uid:
+                    type: string
+                    minLength: 1
+                    maxLength: 128
+                required:
+                - name
+              onPremiseCluster:
+                type: string
+                minLength: 1
+                maxLength: 63
+              worldSize:
+                type: integer
+                format: int64
+                minimum: 1
+                maximum: 128
+              waitSeconds:
+                type: integer
+                format: int64
+                minimum: 0
+                maximum: 604800
+                default: 600
+              preparationSeconds:
+                type: integer
+                format: int64
+                minimum: 0
+                maximum: 86400
+                default: 600
+              checkpointSeconds:
+                type: integer
+                format: int64
+                minimum: 1
+                maximum: 604800
+              checkpointMode:
+                type: string
+                enum: [Adaptive, Fixed]
+                description: Omission preserves Adaptive scheduling. Fixed controls periodic requests only; emergency checkpoint and restore safety remain enabled. Both modes respect the system maximum interval.
+              failover:
+                type: object
+                properties:
+                  enabled:
+                    type: boolean
+                    default: false
+                  failureGraceSeconds:
+                    type: integer
+                    format: int64
+                    minimum: 1
+                    maximum: 86400
+                    default: 60
+                  restartThreshold:
+                    type: integer
+                    format: int64
+                    minimum: 1
+                    maximum: 100
+                    default: 3
+              resourcePolicy:
+                type: object
+                properties:
+                  method:
+                    type: string
+                    enum: [desai-group-v2, paper-eq6-7, group-risk-v1]
+                    default: desai-group-v2
+                    description: desai-group-v2 is the v7 whole-DDP-group Eq6/7 policy. Earlier methods are explicit compatibility modes; group-risk-v1 uses independent per-instance hazard.
+                  onDemandSeconds:
+                    type: integer
+                    format: int64
+                    minimum: 1
+                    maximum: 86400
+                    default: 3600
+                    description: Minimum OD residence after verified group progress, also used by the Eq7 cost comparator.
+                  recoveryMaxAgeSeconds:
+                    type: integer
+                    format: int64
+                    minimum: 1
+                    maximum: 86400
+                    default: 3600
+                    description: Verified recovery coefficient validity; expiration returns to throughput-only decisions.
+                  groupRisk:
+                    type: object
+                    required: [minimumSurvivalProbability, hazardBasis]
+                    properties:
+                      minimumSurvivalProbability:
+                        type: number
+                        minimum: 0
+                        exclusiveMinimum: true
+                        maximum: 1
+                        description: Explicit group no-Spot-interruption probability floor over forecastSeconds. No implicit alpha mapping.
+                      hazardBasis:
+                        type: string
+                        enum: [per-instance-independent]
+                        description: Declares the modelling assumption; does not certify that a proxy is a measured per-VM hazard. Never pass an aggregate group rate here.
+                  alpha:
+                    type: number
+                    minimum: 0
+                    exclusiveMinimum: true
+                    maximum: 1
+                    default: 0.8
+                  minOnDemand:
+                    type: integer
+                    format: int64
+                    minimum: 0
+                    default: 0
+                  fixedOnDemand:
+                    type: integer
+                    format: int64
+                    minimum: 0
+                    maximum: 128
+                    description: Explicit worker composition overrides risk and price allocation decisions; risk still controls Adaptive checkpoints and interruption recovery remains enabled.
+                  forecastSeconds:
+                    type: integer
+                    format: int64
+                    minimum: 1
+                    maximum: 86400
+                    default: 3600
+                x-kubernetes-validations:
+                - rule: '(has(self.method) && self.method == "group-risk-v1") == has(self.groupRisk)'
+                  message: group-risk-v1 requires groupRisk; other methods must omit it
+              runtimePort:
+                type: integer
+                format: int64
+                minimum: 1
+                maximum: 65535
+                default: 8298
+              container:
+                type: string
+                maxLength: 63
+              mode:
+                type: string
+                enum:
+                - Observe
+                - Execute
+                default: Observe
+              cloud:
+                type: object
+                properties:
+                  allowed:
+                    type: boolean
+                    default: false
+                  cluster:
+                    type: string
+                    maxLength: 63
+                  templateRef:
+                    type: string
+                    maxLength: 63
+                  riskProfileRef:
+                    type: string
+                    maxLength: 63
+                  runtimeClassName:
+                    type: string
+                    maxLength: 253
+                    description: Explicit Cloud runtime mapping; empty selects the reviewed member default, omission preserves the workload setting.
+                  maxWorkers:
+                    type: integer
+                    format: int64
+                    minimum: 1
+                    maximum: 256
+                  deadline:
+                    type: string
+                    format: date-time
+                required:
+                - allowed
+              executionGate:
+                type: boolean
+                default: false
+              suspend:
+                type: boolean
+                default: false
+              completionPolicy:
+                type: string
+                enum: [Retain, AllRanksSucceeded]
+                default: Retain
+                description: AllRanksSucceeded requires live UID-bound successful process exit receipts for every rank; it does not certify model quality or output persistence.
+                x-kubernetes-validations:
+                - rule: self == oldSelf
+                  message: completionPolicy is immutable; submit a new Run
+            required:
+            - workloadRef
+            - onPremiseCluster
+            - worldSize
+            - checkpointSeconds
+            - mode
+            - cloud
+            x-kubernetes-validations:
+            - rule: '!has(self.resourcePolicy) || !has(self.resourcePolicy.fixedOnDemand) || (self.resourcePolicy.fixedOnDemand <= self.worldSize && (!has(self.resourcePolicy.minOnDemand) || self.resourcePolicy.fixedOnDemand >= self.resourcePolicy.minOnDemand))'
+              message: fixedOnDemand must be at least minOnDemand and no greater than worldSize
+            - rule: self.workloadRef == oldSelf.workloadRef
+              message: workloadRef is immutable; submit a new Run
+            - rule: self.onPremiseCluster == oldSelf.onPremiseCluster
+              message: onPremiseCluster is immutable; submit a new Run
+            - rule: self.worldSize == oldSelf.worldSize
+              message: worldSize is immutable; submit a new Run
+            - rule: self.mode == oldSelf.mode
+              message: mode is immutable; submit a new Run
+            - rule: '!self.cloud.allowed || (has(self.cloud.cluster) && self.cloud.cluster
+                != self.onPremiseCluster && has(self.cloud.templateRef) && has(self.cloud.riskProfileRef)
+                && has(self.cloud.maxWorkers) && self.cloud.maxWorkers >= self.worldSize
+                && has(self.cloud.deadline))'
+              message: Cloud needs a distinct cluster, template, risk profile, capacity
+                limit and absolute deadline
+            - rule: self.executionGate == oldSelf.executionGate
+              message: executionGate is immutable; do not retrofit a propagated workload
+            - rule: '!self.cloud.allowed || self.mode != "Execute" || self.executionGate'
+              message: Cloud execution requires the Pod-UID execution gate
+          status:
+            type: object
+            x-kubernetes-preserve-unknown-fields: true
+        required:
+        - spec

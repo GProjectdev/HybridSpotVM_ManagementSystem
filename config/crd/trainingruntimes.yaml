@@ -82,6 +82,9 @@ spec:
                 minimum: 0
               workerSession:
                 type: string
+              checkpointProgress:
+                type: object
+                x-kubernetes-preserve-unknown-fields: true
               iterationMeasurement:
                 type: object
                 properties:
@@ -118,12 +121,21 @@ spec:
               readyRanks:
                 type: integer
                 format: int64
+              completedRanks:
+                type: integer
+                format: int64
+                minimum: 0
               worldSize:
                 type: integer
                 format: int64
               observedAt:
                 type: string
                 format: date-time
+              observedTemplateUID:
+                type: string
+              observedTemplateGeneration:
+                type: integer
+                format: int64
               observedGeneration:
                 type: integer
                 format: int64
@@ -166,6 +178,22 @@ spec:
                       minimum: 0
                     workerSession:
                       type: string
+                    state:
+                      type: string
+                    completion:
+                      type: object
+                      required: [podUID, nodeName, exitCode, finishedAt]
+                      properties:
+                        podUID:
+                          type: string
+                        nodeName:
+                          type: string
+                        exitCode:
+                          type: integer
+                          format: int64
+                        finishedAt:
+                          type: string
+                          format: date-time
                     iterationMeasurement:
                       type: object
                       properties:
@@ -236,6 +264,9 @@ spec:
                           minimum: 0
                         workerSession:
                           type: string
+                        checkpointProgress:
+                          type: object
+                          x-kubernetes-preserve-unknown-fields: true
                         iterationMeasurement:
                           type: object
                           properties:
@@ -272,12 +303,21 @@ spec:
                         readyRanks:
                           type: integer
                           format: int64
+                        completedRanks:
+                          type: integer
+                          format: int64
+                          minimum: 0
                         worldSize:
                           type: integer
                           format: int64
                         observedAt:
                           type: string
                           format: date-time
+                        observedTemplateUID:
+                          type: string
+                        observedTemplateGeneration:
+                          type: integer
+                          format: int64
                         observedGeneration:
                           type: integer
                           format: int64
@@ -320,6 +360,22 @@ spec:
                                 minimum: 0
                               workerSession:
                                 type: string
+                              state:
+                                type: string
+                              completion:
+                                type: object
+                                required: [podUID, nodeName, exitCode, finishedAt]
+                                properties:
+                                  podUID:
+                                    type: string
+                                  nodeName:
+                                    type: string
+                                  exitCode:
+                                    type: integer
+                                    format: int64
+                                  finishedAt:
+                                    type: string
+                                    format: date-time
                               iterationMeasurement:
                                 type: object
                                 properties:

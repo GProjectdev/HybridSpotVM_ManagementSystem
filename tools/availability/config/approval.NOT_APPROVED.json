@@ -1,0 +1,16 @@
+{
+  "approved": false,
+  "collection_id": "operator-configure-collection",
+  "stage": "B",
+  "start_at": "SET_RFC3339",
+  "end_at": "SET_RFC3339",
+  "authorized_until": "SET_RFC3339",
+  "config_sha256": "SET_AFTER_REVIEW",
+  "code_sha256": "SET_AFTER_REVIEW",
+  "max_cycles": 1,
+  "budget_usd": 0,
+  "researcher_approval_reference": "",
+  "exclusive_gpu_use_confirmed": false,
+  "observation_definition_validated": false,
+  "exact_partial_protocol_approved": false
+}

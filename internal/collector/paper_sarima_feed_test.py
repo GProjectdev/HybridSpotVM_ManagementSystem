@@ -1,4 +1,4 @@
-﻿import tempfile
+import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -8,6 +8,18 @@ import paper_sarima_feed as sarima
 
 
 class PaperSARIMAPreprocessingTest(unittest.TestCase):
+    def test_group_export_hash_and_no_normalization(self):
+        import json, hashlib
+        raw = {"data": [2,1,2,1,2], "risk_population": 1,
+               "metadata": {"gap_seconds":3600,"start_time":"2026-12-04T00:00:00Z","hazardBasis":"group-proxy"}}
+        path=self.write_json(raw);self.addCleanup(path.unlink)
+        trace=sarima.load_availability_trace(path)
+        expected=hashlib.sha256(json.dumps(raw,sort_keys=True,separators=(",",":"),ensure_ascii=False).encode()).hexdigest()
+        self.assertEqual(trace.data_sha256,expected);self.assertEqual(trace.hazard_basis,"group-proxy")
+        raw["risk_population"]=3;path.write_text(json.dumps(raw))
+        with self.assertRaisesRegex(ValueError,"must not be divided"):
+            sarima.load_availability_trace(path)
+
     def test_195_second_cross_boundary_drop_never_enters_previous_hour(self):
         # Sample 18 is at 00:58:30; sample 19 at 01:01:45 first reveals loss.
         start = datetime(2026, 9, 26, tzinfo=timezone.utc)
