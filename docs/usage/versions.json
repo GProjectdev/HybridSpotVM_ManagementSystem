@@ -1,0 +1,42 @@
+{
+  "reviewed_on": "2026-12-16",
+  "framework_api": "training.dcnlab.com/v1alpha1",
+  "scope": "Reviewed implementation versions, not a running-cluster inventory.",
+  "repositories": [
+    {
+      "name": "HybridSpotVM_ManagementSystem",
+      "url": "https://github.com/GProjectdev/HybridSpotVM_ManagementSystem",
+      "branch": "feat/onprem-first-training-controllers-20261126",
+      "commit": "95123f06c4647d489671978121416d006a99d306",
+      "github_access": "GitHub documentation read succeeded"
+    },
+    {
+      "name": "PublicCloud-VM-Provisioner_test",
+      "url": "https://github.com/GProjectdev/PublicCloud-VM-Provisioner_test",
+      "branch": "fix/explicit-netconfig-selection-20261126",
+      "commit": "4e788ee434e58b70b4438f77d1d4d2ef625a7fc1",
+      "github_access": "GitHub documentation read succeeded"
+    },
+    {
+      "name": "My_FluidCR",
+      "url": "https://github.com/GProjectdev/My_FluidCR",
+      "branch": "feat/framework-completion-20261126",
+      "commit": "f8f74b3506435ef860372574ef89c750d785c3e3",
+      "github_access": "local checkout; GitHub connector returned 404"
+    },
+    {
+      "name": "Stateful-Migration-Operator-with-PV",
+      "url": "https://github.com/GProjectdev/Stateful-Migration-Operator-with-PV",
+      "branch": "fix/durable-checkpoint-staging-20261126",
+      "commit": "c894c327d69b308fac9ef3d567de8f22ca23c544",
+      "github_access": "GitHub documentation read succeeded"
+    },
+    {
+      "name": "Karmada_with_PVMigration",
+      "url": "https://github.com/GProjectdev/Karmada_with_PVMigration",
+      "branch": "main",
+      "commit": "b1f5ffe03d4761cab4c8cbaab0a55f85abe1e629",
+      "github_access": "GitHub documentation read succeeded"
+    }
+  ]
+}
