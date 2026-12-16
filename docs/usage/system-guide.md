@@ -110,7 +110,7 @@ Capacity and Transition are separate because “obtain these VMs” and “safel
 
 ### 4.1 HybridSpotVM_ManagementSystem — the coordinating framework
 
-Start with docs/v7.0-policy-release.txt and docs/workflow-update-20261204.txt on the reviewed branch. The current API schemas are in config/framework/ for TrainingRun, TrainingCapacity and TrainingTransition, and config/crd/ for TrainingRuntime and SpotRiskProfile. The key implementation directories are internal/framework/, internal/member/ and internal/policy/.
+Start with docs/releases/v7.0-policy-release.txt and docs/releases/workflow-update-20261204.txt on the reviewed branch. The current API schemas are in config/framework/ for TrainingRun, TrainingCapacity and TrainingTransition, and config/crd/ for TrainingRuntime and SpotRiskProfile. The key implementation directories are internal/framework/, internal/member/ and internal/policy/.
 
 Use scripts/build-v7.sh to build the eight current binaries as separate container images. It archives committed inputs only; commit reviewed code before building a release. The unqualified v7.0 alias represents the TrainingRun Controller, not every controller in one container. Other components have component-specific tags, and deployed manifests must select the matching binary image.
 

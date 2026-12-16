@@ -133,7 +133,7 @@ kubectl --kubeconfig="$KARMADA_KUBECONFIG" -n "$NS" \
 ```
 
 For the policy case, change the configured risk input using
-`docs/risk-feed.md`, and confirm the desired market mix actually changes.
+`docs/archive/guides/risk-feed.md`, and confirm the desired market mix actually changes.
 Changing lambda alone need not cross the decision boundary. Test the reverse
 direction only after the first operation completes.
 

@@ -110,7 +110,7 @@ Capacity와 Transition을 분리한 이유는 “이 VM들을 확보한다”와
 
 ### 4.1 HybridSpotVM_ManagementSystem — 전체 운영 조율
 
-확인 브랜치의 docs/v7.0-policy-release.txt와 docs/workflow-update-20261204.txt부터 읽는다. TrainingRun·TrainingCapacity·TrainingTransition 스키마는 config/framework/, TrainingRuntime·SpotRiskProfile 스키마는 config/crd/에 있다. 핵심 구현은 internal/framework/, internal/member/, internal/policy/에 있다.
+확인 브랜치의 docs/releases/v7.0-policy-release.txt와 docs/releases/workflow-update-20261204.txt부터 읽는다. TrainingRun·TrainingCapacity·TrainingTransition 스키마는 config/framework/, TrainingRuntime·SpotRiskProfile 스키마는 config/crd/에 있다. 핵심 구현은 internal/framework/, internal/member/, internal/policy/에 있다.
 
 scripts/build-v7.sh는 현재 구성요소 8개를 각각의 컨테이너 이미지로 빌드한다. 커밋된 소스만 사용하므로 릴리스 빌드 전 검토한 코드를 커밋해야 한다. 구성요소 이름이 없는 v7.0 별칭은 TrainingRun Controller를 가리키며, 모든 컨트롤러가 한 컨테이너에 들어 있다는 뜻이 아니다. 나머지는 구성요소별 태그를 사용하므로 배포 명세에서 올바른 이미지를 지정해야 한다.
 

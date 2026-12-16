@@ -152,5 +152,5 @@ pure CRIU time, a new restore success certificate, or the complete paper objecti
 Explicit operator calibration takes precedence. Calibration is in-memory only;
 user spec is not rewritten.
 
-See [release validation](release-validation-20260929.md) and
+See [release validation](../releases/release-validation-20260929.md) and
 [architecture/workflows/PPT](architecture-workflows-ppt.md) for this release.

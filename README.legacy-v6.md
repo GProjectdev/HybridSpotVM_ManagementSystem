@@ -1,10 +1,12 @@
+> Historical v6 / NodeRequest material. For current usage, read [README](README.md) and the [documentation index](docs/README.md).
+
 # Hybrid Spot VM Management System
 
 ## v6.0 controller architecture
 
 The actual-presentation component contract is now the release target.
-Start with [v6 migration and compatibility](docs/v6-migration.md) and
-[canonical images](docs/component-images.md). Historical installation/evaluation
+Start with [v6 migration and compatibility](docs/archive/releases/v6-migration.md) and
+[canonical images](docs/archive/releases/component-images.md). Historical installation/evaluation
 examples below may use legacy names; use the current installer and v6 image list
 for new manifests. Do not run old and renamed controllers concurrently.
 NodeRequest is the v6 user request API; NodeProvision remains the per-VM API.
@@ -12,7 +14,7 @@ This replaces TrainingPolicy and requires the explicit migration described below
 
 ## E3 Controlled Evaluation
 
-See [E3 preparation, pilot, execution, evidence and cleanup](docs/e3-controlled-comparison.md).
+See [E3 preparation, pilot, execution, evidence and cleanup](docs/archive/evaluation/e3-controlled-comparison.md).
 The new runner compares fixed On-Demand, fixed hybrid, and risk-controlled hybrid arms.
 Run the no-FIS pilot before approving the preregistered measurement plan.
 No controller image or upstream Karmada change is required by these evaluation scripts.
@@ -265,11 +267,11 @@ ResourceBinding UPDATE가 막힐 수 있습니다. 운영 중 우회하거나 `I
 2. Member namespace에 공급자 credential Secret/NetConfig, 유효한 join token,
    runtime bootstrap 설정과 NFS 접근 권한을 준비합니다. Secret을 광범위하게 전파하지 않습니다.
 3. 데이터·모델·checkpoint PVC를 준비하고 실제 server/path와 UID binding을 확인합니다.
-   현재 full-world 경로의 공유 checkpoint 조건은 [full-group 가이드](docs/full-group-rollout.md)를 따릅니다.
+   현재 full-world 경로의 공유 checkpoint 조건은 [full-group 가이드](docs/archive/guides/full-group-rollout.md)를 따릅니다.
    StatefulSet volumeClaimTemplates를 쓰는 임의 작업이 자동 호환된다고 가정하지 마세요.
 4. payload가 주입된 단일 학습 컨테이너 DDP StatefulSet, headless Service와
    의존 ConfigMap, 소스 PropagationPolicy를 작성합니다. 아직 Workload를 배포할 필요는 없습니다.
-5. [위험률 계약](docs/risk-feed.md)에 따라 SpotRiskProfile을 등록합니다.
+5. [위험률 계약](docs/archive/guides/risk-feed.md)에 따라 SpotRiskProfile을 등록합니다.
    `config/samples/11-spot-risk-profile-static.yaml`은 실험 전용입니다.
 6. `config/samples/12-training-policy.yaml`의 NodeRequest에 Workload 종류와 이름을
    입력하고 UID는 생략합니다. sourceCluster를 AWS Member로 지정하고, world size,
@@ -297,7 +299,7 @@ kubectl --kubeconfig="$KARMADA_KUBECONFIG" apply -f rendered/workload.yaml
 위 `rendered/risk-profile.yaml`, `training-policy.yaml`은 운영자가 작성한 입력 파일입니다.
 설치 도구는 workload, cloud credential, 위험률 feed 또는 application policy를 생성하지 않습니다.
 표본 YAML은 [config/samples](config/samples), 단계별 검증은
-[기존 환경 검증 가이드](docs/from-existing-mgmt-validation-guide.md)에서 확인합니다.
+[기존 환경 검증 가이드](docs/archive/guides/from-existing-mgmt-validation-guide.md)에서 확인합니다.
 과거 가이드의 사이트 IP, namespace, 이미지 태그를 자신의 환경에 그대로 복사하지 마세요.
 
 ## 6. 검증, 업그레이드와 정리
@@ -306,8 +308,8 @@ kubectl --kubeconfig="$KARMADA_KUBECONFIG" apply -f rendered/workload.yaml
   TLS/토큰 만료, controller 로그의 Forbidden/NotFound 및 reconcile error를 확인합니다.
 - 실제 검증: GPU allocatable, runtime 도구의 동적 라이브러리 경로, NFS 읽기/쓰기,
   DDP 진행, archive SHA256, 동일 checkpoint에서 두 rank 복원 및 optimizer update 검증을 수행합니다.
-- E1: [GPT-2 실행/증거 수집](docs/e1-gpt2-experiment.md),
-  [Spot 구성](docs/e1-spot-v5.0.4.md), [PV/PVC split Work](docs/e1-split-work-v5.0.5.md).
+- E1: [GPT-2 실행/증거 수집](docs/archive/evaluation/e1-gpt2-experiment.md),
+  [Spot 구성](docs/archive/evaluation/e1-spot-v5.0.4.md), [PV/PVC split Work](docs/archive/evaluation/e1-split-work-v5.0.5.md).
   E1 성공만으로 E2/E3의 비용·안정성 또는 통계적 주장을 입증하지 않습니다.
 - 업그레이드: commit/image digest와 기존 manifest를 보존하고, 의존 CRD/계약부터 검토한 뒤
   새 태그로 배포합니다. 기존 운영 이미지를 동일 태그로 덮어쓰지 마세요.
@@ -336,14 +338,14 @@ go build -mod=readonly ./cmd/...
 
 ## 추가 문서
 
-- [Architecture and workflows](docs/architecture-workflows-ppt.md)
-- [User-owned policy enrollment](docs/architecture-realignment.md)
-- [Full-group acceptance](docs/full-group-rollout.md)
-- [Restore safety contract](docs/spot-replacement-contract.md)
-- [Integrated runtime upgrade](docs/integrated-upgrade-validation.md)
-- [Risk feed contract](docs/risk-feed.md)
+- [Architecture and workflows](docs/archive/architecture/architecture-workflows-ppt.md)
+- [User-owned policy enrollment](docs/archive/architecture/architecture-realignment.md)
+- [Full-group acceptance](docs/archive/guides/full-group-rollout.md)
+- [Restore safety contract](docs/archive/guides/spot-replacement-contract.md)
+- [Integrated runtime upgrade](docs/archive/guides/integrated-upgrade-validation.md)
+- [Risk feed contract](docs/archive/guides/risk-feed.md)
 - [Evaluation scripts](evaluation/README.md)
-- [E2 GPT-2 interruption, recovery and presentation evidence](docs/e2-gpt2-experiment.md)
+- [E2 GPT-2 interruption, recovery and presentation evidence](docs/archive/evaluation/e2-gpt2-experiment.md)
 
 과거 릴리스 문서는 특정 revision/실험 환경을 설명합니다. 신규 설치는 이 README를 우선하고,
 과거 자동 enrollment, Docker 명령 또는 Karmada fork 안내를 현재 설치에 혼용하지 마세요.

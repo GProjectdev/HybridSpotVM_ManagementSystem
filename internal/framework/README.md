@@ -11,7 +11,7 @@ ready and the user wait has elapsed. An On-Premise commitment retires unused Clo
 capacity. Initial market composition uses the existing paper-eq6-7 calculation and
 fresh market-matched risk/prices. A new Run can explicitly select `group-risk-v1`
 with a separate group probability floor and declared per-instance-independent
-hazard assumption; see `docs/group-risk-policy-20261127.md`. The existing paper
+hazard assumption; see `docs/archive/releases/group-risk-policy-20261127.md`. The existing paper
 policy remains the default. Periodic Cloud checkpoint intervals use actual
 active Spot count and identity-verified member-local checkpoint cost receipts.
 

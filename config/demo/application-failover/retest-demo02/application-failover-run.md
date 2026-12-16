@@ -1,6 +1,6 @@
 # ResNet-50 Application Failover 실행
 
-[시스템 설치 가이드](../../../../docs/application-failover-demo.md)와 Member 준비가 끝난 후 MGMT Bash에서 실행한다.
+[시스템 설치 가이드](../../../../docs/archive/demos/application-failover-demo.md)와 Member 준비가 끝난 후 MGMT Bash에서 실행한다.
 이 절차는 실제로 실행한 결과가 아니라 새 자동 연계 경로의 리허설 절차다.
 공유 namespace는 만들거나 삭제하지 않는다. 아래 작업은 새 데모 이름으로 한 번만 실행한다.
 기존 같은 이름의 StatefulSet/Policy/PVC/체크포인트가 있으면 먼저 복귀 가이드로 정리 여부를 확인한다.
@@ -182,4 +182,4 @@ kubectl --kubeconfig="$AWS_KUBECONFIG" -n "$NS" logs "$APP-0" -c trainer --times
 
 저장 checkpoint 이후의 일부 작업은 다시 수행할 수 있다. 장애 직전 무손실 이어하기나
 full-DDP 수치 동등성으로 표현하지 않는다.
-종료 후 [experiment2 복귀 가이드](../../../../docs/application-failover-return-to-experiment2.md)를 따른다.
+종료 후 [experiment2 복귀 가이드](../../../../docs/archive/demos/application-failover-return-to-experiment2.md)를 따른다.

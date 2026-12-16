@@ -59,7 +59,7 @@ pull이 로컬 변경 때문에 실패하면 덮어쓰거나 reset하지 않는�
 단, fixedOnDemand와 full-group runtime, coordinator group-control-image,
 실제 Spot 통지 수신과 긴급 fallback은 이미 배포되어 있어야 한다.
 소스 push만으로 원격 배포를 확인했다고 간주하지 않는다.
-[Full-group 배포](full-group-rollout.md), [긴급 fallback](emergency-group-fallback-20261019.md)를 참조한다.
+[Full-group 배포](../guides/full-group-rollout.md), [긴급 fallback](../releases/emergency-group-fallback-20261019.md)를 참조한다.
 
 ## 2. MGMT: 설정 생성
 
