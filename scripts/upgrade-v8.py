@@ -3,7 +3,7 @@
 Requires administrator kubeconfigs. Stops both old orchestration writers before
 changing RBAC/images; all Execute Runs must already be suspended.
 """
-import argparse, datetime, json, pathlib, subprocess
+import argparse, datetime, json, pathlib, subprocess, time
 
 
 def main():
@@ -44,7 +44,10 @@ def main():
     for n in ['training-run-controller','training-transition-controller']:
         call('mgmt','scale','deployment/'+n,'-n',a.namespace,'--replicas=0')
     for n in ['training-run-controller','training-transition-controller']:
-        call('mgmt','wait','pod','-n',a.namespace,'-l','app='+n,'--for=delete','--timeout=180s')
+        end = time.monotonic() + 180
+        while json.loads(call('mgmt','get','pods','-n',a.namespace,'-l','app='+n,'-o','json'))['items']:
+            if time.monotonic() >= end: raise RuntimeError('Old orchestration pods still present: '+n)
+            time.sleep(2)
     extra = [
         {'apiGroups':['training.dcnlab.com'],'resources':['trainingcapacities'],'verbs':['get','list','watch','patch','update']},
         {'apiGroups':['training.dcnlab.com'],'resources':['trainingruntimes'],'verbs':['get','list','watch','create','patch','update']},
