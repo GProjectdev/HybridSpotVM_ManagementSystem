@@ -30,7 +30,7 @@ UniqueLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, uni
 
 class GuideTests(unittest.TestCase):
     def test_release_workload_generator_is_two_rank_and_fresh(self):
-        text = (ROOT / "docs/release-validation-20260929.md").read_text(encoding="utf-8")
+        text = (ROOT / "docs/archive/releases/release-validation-20260929.md").read_text(encoding="utf-8")
         blocks = re.findall(r"python3 - <<'PY'\n(.*?)\nPY", text, re.S)
         self.assertEqual(len(blocks), 1)
         with tempfile.TemporaryDirectory() as tmp:
@@ -90,7 +90,7 @@ class GuideTests(unittest.TestCase):
         self.assertEqual(storage[1]["spec"]["volumeName"], storage[0]["metadata"]["name"])
 
     def test_all_bash_blocks_parse_without_execution(self):
-        paths = [ROOT / "README.md"] + sorted((ROOT / "docs").glob("*.md"))
+        paths = sorted(ROOT.glob("README*.md")) + sorted((ROOT / "docs").rglob("*.md"))
         text = "\n".join(path.read_text(encoding="utf-8") for path in paths)
         blocks = re.findall(r"(?:```|~~~)bash\n(.*?)\n(?:```|~~~)", text, re.S)
         self.assertGreater(len(blocks), 20)

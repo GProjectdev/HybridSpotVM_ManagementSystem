@@ -22,9 +22,9 @@ Partial 재검증 시 [Partial 복원 재시도 가이드](partial-restore-retry
 - 이 가이드는 운영 클러스터 전체 삭제나 기존 PVC 삭제를 수행하지 않는다.
   테스트는 새 namespace/새 workload identity로 수행한다.
 
-관련 자료: [구현 상태](implementation-progress.md),
-[아키텍처/PPT](architecture-workflows-ppt.md),
-[기존 설치 구조](from-existing-mgmt-validation-guide.md).
+관련 자료: [구현 상태](../architecture/implementation-progress.md),
+[아키텍처/PPT](../architecture/architecture-workflows-ppt.md),
+[기존 설치 구조](../guides/from-existing-mgmt-validation-guide.md).
 기존 문서의 예전 SHA, 자동 TrainingPolicy 생성, 수동 우회 부분은 재사용하지 않는다.
 
 ## 1. MGMT에서 설치와 권한 확인

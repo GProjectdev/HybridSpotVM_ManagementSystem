@@ -2,7 +2,7 @@
 
 The active protocol is recorded in `experiments/ACTIVE_PROTOCOL.json`. The
 2026-11-18 methodology review is
-[here](../experiments/ieee-access-final-20261117/EVALUATION_PROTOCOL_20261118.txt).
+[here](../../../experiments/ieee-access-final-20261117/EVALUATION_PROTOCOL_20261118.txt).
 The original presentation E1/E2 are implementation evidence I1/I2. Its old E3
 is superseded by the new quantitative E1 (operating cost/time) and E2 (the same
 Hybrid configuration with/without one interruption). The earlier v2
@@ -27,4 +27,4 @@ changes and infrastructure. Clean only run-owned NodeRequests/Workloads and
 UID/provider-matched NodeProvisions, then verify all EC2/EBS/key pairs. Preserve
 NFS, PVC/PV and evidence. Remove only this run's webhook selector additions.
 
-The final added-requirement review is [IEEE_Access_Evaluation_Review_20261118.txt](../experiments/ieee-access-final-20261117/IEEE_Access_Evaluation_Review_20261118.txt). Core six Runs precede replication/stretch and conditional R2/R3 comparisons. Formal results are NOT_RUN; the G6 ResNet acceptance stopped before FIS and new-VM restoration remains pending.
+The final added-requirement review is [IEEE_Access_Evaluation_Review_20261118.txt](../../../experiments/ieee-access-final-20261117/IEEE_Access_Evaluation_Review_20261118.txt). Core six Runs precede replication/stretch and conditional R2/R3 comparisons. Formal results are NOT_RUN; the G6 ResNet acceptance stopped before FIS and new-VM restoration remains pending.

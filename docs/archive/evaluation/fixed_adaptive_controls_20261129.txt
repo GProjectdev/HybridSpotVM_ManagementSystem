@@ -1,0 +1,32 @@
+E1 controlled checkpoint comparison — operational addition, 2026-11-29
+
+TrainingRun.spec.checkpointMode: Adaptive (or omitted) preserves the existing
+Cloud risk/cost based periodic schedule. Fixed selects checkpointSeconds, capped
+by the existing 3600-second system ceiling. This is the periodic request interval,
+not a guarantee that a new durable archive exists at every interval boundary.
+Neither mode bypasses all-rank progress, Run/workload identity, storage isolation,
+transition ownership, archive validation, emergency checkpoint or restore gates.
+
+TrainingRun.spec.resourcePolicy.fixedOnDemand: optional integer in
+[minOnDemand, worldSize]. Presence fixes allocation composition, including 0.
+Omission preserves existing paper-eq6-7/group-risk-v1 allocation policy.
+Risk/price evidence remains required and retained. Adaptive CP uses the actual
+active Spot count and current measured costs. Interruption detection/recovery
+remains enabled; fixed 1OD/3Spot does not mean 'ignore a lost Spot worker'.
+An intentional fixed-composition experiment overrides price/economic allocation
+fallback and must carry its own explicit operational cost/deadline guard.
+
+E1 candidate: worldSize=4, checkpointSeconds=1800,
+resourcePolicy={method: paper-eq6-7, minOnDemand: 0, fixedOnDemand: 1}.
+Only checkpointMode differs: Fixed versus Adaptive. These are experiment
+controls, not a new claim about the underlying allocation algorithm.
+E2 all-OD candidate: fixedOnDemand=worldSize. Do not encode all-OD by falsifying
+risk values. No existing historical manifest is changed by these defaults.
+
+Verification: actual initial/operating policy paths across zero/low/high risk;
+planned replacement suppressed at fixed composition; actual interruption creates
+same-market replacement; Fixed interval and safety ceiling; legacy adaptive
+bootstrap; invalid field/range rejection and CRD schema round-trip. Full Go suite.
+Before real execution: immutable run input/image hashes, deadline/budget, all-rank
+telemetry, model assets, scheduler timing, cleanup and independent watchdog.
+CPU tests and API dry-runs do not constitute a paid GPU performance result.

@@ -48,7 +48,7 @@ def main():
     save(out / "onpre-storage.json", {"apiVersion": "v1", "kind": "List", "items": storage})
     save(out / "karmada.json", {"apiVersion": "v1", "kind": "List", "items": resources})
     save(out / "policy.unbound.json", policy)
-    print("Rendered only. Follow docs/e1-shared-pvc-v5.0.3.md; do not use checkpoint.py start/prepare.")
+    print("Rendered only. Follow docs/archive/evaluation/e1-shared-pvc-v5.0.3.md; do not use checkpoint.py start/prepare.")
 
 
 if __name__ == "__main__":
