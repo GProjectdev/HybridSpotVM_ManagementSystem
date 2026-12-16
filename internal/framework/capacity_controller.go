@@ -66,8 +66,8 @@ func (r *CapacityReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		return report("Invalid", err.Error())
 	}
 	deadline, err := time.Parse(time.RFC3339, s.Deadline)
-	if err != nil || s.RunRef.UID == "" || s.MaxWorkers < 1 || len(s.Allocations) == 0 {
-		return report("Invalid", "UID-bound owner, positive worker limit, allocations and absolute deadline required")
+	if err != nil || s.RunRef.UID == "" || s.MaxWorkers < 1 {
+		return report("Invalid", "UID-bound owner, positive worker limit and absolute deadline required")
 	}
 	run := named("TrainingRun", req.Namespace, s.RunRef.Name)
 	err = r.Get(ctx, key(req.Namespace, s.RunRef.Name), run)
@@ -146,6 +146,18 @@ func (r *CapacityReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 		}
 	}
 	active := int64(0)
+	if len(s.Allocations) == 0 {
+		status["readyWorkers"] = int64(0)
+		if deleting {
+			base := cap.DeepCopy()
+			controllerutil.RemoveFinalizer(cap, Finalizer)
+			return ctrl.Result{}, r.Patch(ctx, cap, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
+		}
+		if expired {
+			return report("Retired", "empty capacity contract expired without provisioning")
+		}
+		return report("AwaitingAllocations", "owner contract reserved; transition has not requested GPU allocations")
+	}
 	for _, a := range s.Allocations {
 		entry, _ := receipts[a.Name].(map[string]interface{})
 		if entry == nil || entry["phase"] != "Retired" {

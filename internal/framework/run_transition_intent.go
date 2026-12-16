@@ -243,7 +243,7 @@ func (r *RunReconciler) transitionTrigger(ctx context.Context, run, work, cap *u
 	}
 	if mode == "Failover" && cap == nil {
 		var e error
-		cap, e = r.initialCapacity(ctx, run, rs, status, true)
+		cap, e = r.capacityContract(ctx, run, rs, status, true, false)
 		if e != nil {
 			return false, e
 		}
@@ -261,7 +261,22 @@ func (r *RunReconciler) transitionTrigger(ctx context.Context, run, work, cap *u
 	op := "transition-" + hex.EncodeToString(sum[:12])
 	ts := TransitionSpec{WorkloadTemplateSHA256: workloadTemplateSHA(work), RunRef: ObjectRef{Name: run.GetName(), UID: string(run.GetUID())}, Mode: mode, WorkloadUID: string(work.GetUID()), ExecutionID: executionID(run), WorldSize: rs.WorldSize, SourceCluster: source, TargetCluster: rs.Cloud.Cluster, CapacityRef: ObjectRef{Name: cap.GetName(), UID: string(cap.GetUID())}, SourcePods: sources, EmergencyDeadline: deadline, TriggerID: trigger}
 	if mode == "Failover" {
-		ts.TargetAllocations = names
+		// Never reuse an initial cloud allocation already retired when On-Premise
+		// won admission. Freeze fresh policy intent; Transition dispatches it.
+		d, receipt, err := initialCloudDecision(ctx, r.Client, run, rs, r.now)
+		if err != nil {
+			return false, err
+		}
+		status["resourcePolicyObservation"] = receipt
+		for rank := int64(0); rank < rs.WorldSize; rank++ {
+			market := "spot"
+			if rank < d.OnDemandWorkers {
+				market = "on-demand"
+			}
+			name := fmt.Sprintf("%s-%d", op, rank)
+			ts.TargetAllocations = append(ts.TargetAllocations, name)
+			ts.AddedAllocations = append(ts.AddedAllocations, Allocation{Name: name, Market: market, State: "Prepare"})
+		}
 	} else {
 		// Preserve rank-to-node placement for unchanged workers; every changed worker
 		// gets a new immutable allocation name and its original is retained.

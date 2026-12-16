@@ -98,6 +98,12 @@ func initialCapacityName(run *unstructured.Unstructured) string {
 }
 
 func (r *RunReconciler) initialCapacity(ctx context.Context, run *unstructured.Unstructured, s RunSpec, status map[string]interface{}, create bool) (*unstructured.Unstructured, error) {
+	return r.capacityContract(ctx, run, s, status, create, true)
+}
+
+// Failover needs the immutable capacity identity before constructing transition
+// intent, but the empty contract must not dispatch a VM before control handoff.
+func (r *RunReconciler) capacityContract(ctx context.Context, run *unstructured.Unstructured, s RunSpec, status map[string]interface{}, create, dispatch bool) (*unstructured.Unstructured, error) {
 	cap := named("TrainingCapacity", run.GetNamespace(), initialCapacityName(run))
 	err := r.Get(ctx, client.ObjectKeyFromObject(cap), cap)
 	if apierrors.IsNotFound(err) {
@@ -116,7 +122,7 @@ func (r *RunReconciler) initialCapacity(ctx context.Context, run *unstructured.U
 			return nil, err
 		}
 		allocations := make([]Allocation, 0, s.WorldSize)
-		for i := int64(0); i < s.WorldSize; i++ {
+		for i := int64(0); dispatch && i < s.WorldSize; i++ {
 			market := "spot"
 			if i < d.OnDemandWorkers {
 				market = "on-demand"
