@@ -186,7 +186,7 @@ namespace의 기존 TrainingPolicy는 모두 suspended여야 하고 AWS NodeProv
 
 기존 NodeProvisionNetConfig의 runtimeProfile은 StatefulMigration이고 migrationRuntime.certifyRestore는 true여야 한다. false이면 새 노드의 복원 인증이 막힐 수 있다. 기존 검증 릴리스의 runtime package URL/hash, GPU certification, FluidCR payload image를 확인한다. capability 라벨을 수동으로 붙여 인증을 우회하지 않는다. 새 GPU가 준비된 뒤 실제 인증 결과를 확인하는 짧은 preflight이며 전체 플랫폼 검증을 반복하는 절차가 아니다.
 
-checkpoint 실험에는 유효한 기존 `--group-control-image` 설정과 full-group runtime 설치가 필요하다. [Full-group rollout 가이드](full-group-rollout.md)의 기존 설치·검증 기록과 현재 image digest를 확인한다. 새로 전체 시스템 검증을 자동 실행하는 단계가 아니다. render한 policy의 planned-partial=disabled와 fixedOnDemand=1도 확인하고, 설정이나 runtime이 누락되면 실험을 시작하지 않는다. partial 안전 계약을 우회해 대체하지 않는다.
+checkpoint 실험에는 유효한 기존 `--group-control-image` 설정과 full-group runtime 설치가 필요하다. [Full-group rollout 가이드](../guides/full-group-rollout.md)의 기존 설치·검증 기록과 현재 image digest를 확인한다. 새로 전체 시스템 검증을 자동 실행하는 단계가 아니다. render한 policy의 planned-partial=disabled와 fixedOnDemand=1도 확인하고, 설정이나 runtime이 누락되면 실험을 시작하지 않는다. partial 안전 계약을 우회해 대체하지 않는다.
 
 ```bash
 python3 evaluation/run.py prepare --evidence evidence/r18a01

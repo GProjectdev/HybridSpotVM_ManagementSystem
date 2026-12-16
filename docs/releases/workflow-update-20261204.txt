@@ -1,0 +1,51 @@
+Workflow update — controller and collection contract
+==================================================
+Scope
+  Collector now supports idempotent external data requests, direct periodic AWS
+  pricing, independent price lifetime and retained last-valid quote on errors.
+  TrainingRun refuses expired direct quotes for new policy decisions. Existing
+  execution, provider ownership, Transition, fencing and Restore gates remain.
+  Checkpoint Coordinator validates risk without requiring price readiness.
+
+Pricing
+  spec.pricing.source=aws opts in. Defaults: pollSeconds=900, maxAgeSeconds=3600.
+  AWS default SDK credential chain; no long-lived access keys in CR/status.
+  Spot: DescribeSpotPriceHistory for exact AZ/type/Linux/UNIX at query instant.
+  Its price-change timestamp can be older than query time; both are recorded.
+  OD: GetProducts, exact region/type/Linux/Shared/NA/Used/RunInstances,
+  one unambiguous Hrs/USD SKU. No reserved/savings-plan/Windows price mixing.
+  status.prices carries attempt/success/expiry/error/target/evidence independently.
+  Generation changes discard previous evidence. Errors retain original expiry.
+  Legacy feed pricing remains compatible when spec.pricing is absent.
+  Risk-only failure does not erase pricing; price failure does not erase risk.
+  Official API contracts:
+  https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeSpotPriceHistory.html
+  https://docs.aws.amazon.com/aws-cost-management/latest/APIReference/API_pricing_GetProducts.html
+
+Data request workflow
+  See tools/availability/README.txt and collected Profile example.
+  PUT stable request -> shared bounded job -> raw/derived evidence -> valid history
+  -> estimator with matching data hash -> current risk -> policy evaluation.
+  API accepts dataset IDs only. Provisioning parameters and paid approvals are
+  exclusively operator-side. Data absence never implicitly authorizes spending.
+
+Checkpoint calculation correction
+  desai-group-v2 uses one group hazard, including in checkpoint calculations.
+  The same lambda is no longer multiplied again by the number of Spot ranks.
+  Without valid measured save/copy durations, use the user interval (max3600s),
+  explicitly marked user-interval-awaiting-checkpoint-measurement.
+  Missing/expired/mismatched risk uses conservative min(userInterval,60s).
+  With valid durations, use existing synchronous CRIU-cost adaptation:
+    C/T + max(0,D/T - 1) + lambda_group*T/(2*3600)
+  This is labelled synchronous-group-checkpoint-cost-analytic, NOT exact paper
+  equations 1–5. The paper's asynchronous GPU-to-DRAM/buffer model cannot be
+  activated by re-labelling actual CRIU completion/export times. Its separately
+  validated optional solver remains available for genuinely measured async
+  profiles; this release does not implement an async GPU checkpoint backend.
+  Fixed/OnPrem/no-Spot user interval behavior and all-rank ownership gates stay.
+
+Out of scope for this release
+  New paid probe runs, synthetic availability treated as evidence, deletion of
+  existing experiment data, and power fencing for an unreachable OnPrem cluster.
+  Detecting Cluster NotReady alone is not authority to bypass source fencing.
+  Transition spec and restore cleanup ordering are preserved, not redesigned.

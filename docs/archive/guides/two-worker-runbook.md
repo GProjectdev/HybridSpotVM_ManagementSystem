@@ -1,12 +1,12 @@
 # 2 Worker StatefulSet 통합 실행 Runbook
 
-이 문서는 `docs/installation.md`로 System 컨트롤러를 설치한 뒤, Karmada에서 2개 Pod StatefulSet 학습 workload를 운영하면서 TrainingRuntime, TrainingPolicy, Risk, RestorePlan, RestoreRequest, SpotRecovery를 연결하는 절차입니다.
+이 문서는 `docs/archive/guides/installation.md`로 System 컨트롤러를 설치한 뒤, Karmada에서 2개 Pod StatefulSet 학습 workload를 운영하면서 TrainingRuntime, TrainingPolicy, Risk, RestorePlan, RestoreRequest, SpotRecovery를 연결하는 절차입니다.
 
-공개된 운영 이미지가 있다고 가정하지 않습니다. 실제 학습 이미지와 System controller/member 이미지는 접근 가능한 registry에 직접 build/push한 뒤 `docs/installation.md`와 `docs/component-images.md` 절차로 배포해야 합니다. System은 단일 `SYSTEM_IMAGE`가 아니라 `vm-spot-risk-collector`, `policy-manager`, `checkpoint-coordinator`, `spot-recovery-controller`, `training-runtime-collector`, `spot-watcher` 6개 이미지로 배포합니다. 이 문서는 예시 manifest와 실행 순서를 제공하며, 실제 클러스터 적용 테스트를 수행했다고 주장하지 않습니다.
+공개된 운영 이미지가 있다고 가정하지 않습니다. 실제 학습 이미지와 System controller/member 이미지는 접근 가능한 registry에 직접 build/push한 뒤 `docs/archive/guides/installation.md`와 `docs/archive/releases/component-images.md` 절차로 배포해야 합니다. System은 단일 `SYSTEM_IMAGE`가 아니라 `vm-spot-risk-collector`, `policy-manager`, `checkpoint-coordinator`, `spot-recovery-controller`, `training-runtime-collector`, `spot-watcher` 6개 이미지로 배포합니다. 이 문서는 예시 manifest와 실행 순서를 제공하며, 실제 클러스터 적용 테스트를 수행했다고 주장하지 않습니다.
 
 ## 관련 문서
 
-- [System installation guide](../docs/installation.md)
+- [System installation guide](installation.md)
 - [Stateful-Migration-Operator-with-PV README](https://github.com/GProjectdev/Stateful-Migration-Operator-with-PV)
 - [Stateful suspension gate](https://github.com/GProjectdev/Stateful-Migration-Operator-with-PV/blob/main/docs/suspension.md)
 - [StatefulSet 2 Pod integration guide](https://github.com/GProjectdev/Stateful-Migration-Operator-with-PV/blob/main/docs/two-replica-migration-guide.md)

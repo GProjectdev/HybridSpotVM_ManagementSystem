@@ -47,7 +47,7 @@ two-rank RestoreRequest mapping. This is not a live AWS restore certification.
    Identify selectors/ownership before disabling anything; unrelated workloads
    must not be interrupted.
 
-See [full-group-rollout.md](full-group-rollout.md) for integration manifests,
+See [full-group-rollout.md](../guides/full-group-rollout.md) for integration manifests,
 RBAC/interpreters, webhook registration and component-specific settings.
 
 ## Build And Publish On MGMT

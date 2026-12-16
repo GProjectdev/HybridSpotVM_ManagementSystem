@@ -5,7 +5,7 @@ metadata:
   namespace: ${NS}
 spec:
   # Static hazard is for controlled experiments only.
-  # For production, replace this with spec.endpoint per docs/risk-feed.md.
+  # For production, replace this with spec.endpoint per docs/archive/guides/risk-feed.md.
   staticLambdaPerHour: 0.05
   maxAgeSeconds: 3600
   pollSeconds: 300

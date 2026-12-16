@@ -1,0 +1,66 @@
+Optional timed observation preparation, 2026-11-29
+
+Historical 4800/26700-step runs and their manifests are unchanged. The new
+shortened E1 protocol needs a separate explicit timed observation mode; simply
+raising a goal-step value until training appears to last long enough is avoided.
+
+New opt-in interface:
+  EVAL_GOAL_STEPS=0
+  EVAL_OBSERVATION_CONTROL=/evaluation-control/window.json
+Both are mandatory together. Zero denotes no finite learning-step target in this
+new mode. A 63-bit loop counter bound is only an implementation bound. Legacy
+positive-step training keeps its original digest and adds no extra collective.
+
+window_control.py publishes the UTC start/deadline once, using fresh positive
+optimizer progress from every current Pod UID in an explicit rank roster. Anchor
+is the latest first-step timestamp across ranks, not VM launch or wall-clock
+request time. Place the immutable control file outside checkpoint directories;
+mount it read-only. It must remain available to all replacements. Publishing a
+second deadline to the same path fails instead of restarting the clock.
+
+Timed trainer: after each optimizer update, rank 0 checks the immutable absolute
+deadline and broadcasts a stop/error code. All ranks leave at the same safe
+boundary. One additional tiny collective is included in BOTH Fixed/Adaptive
+runs; measure its cost. No policy or optimizer hyperparameter changes occur.
+A missing start file is tolerated for at most120 seconds of boundary checks.
+Invalid identity/time aborts all ranks via the same broadcast. The ordinary
+runner/absolute watchdog must still terminate a hung collective, checkpoint,
+or restore; this boundary code cannot stop a group that never makes progress.
+
+Restore reloads/reuses the same absolute control deadline. The start cannot be
+rolled back with model state. Clocks must be synchronized before execution.
+An optimizer update may finish after the observation cutoff; the final completed
+step is NOT automatically the in-window throughput numerator. Filter timestamped
+state/progress at the committed cutoff, account for rollback/current incarnation,
+and separately report stop/drain latency. If cutoff falls inside recovery, retain
+that state and do not mark the Run as a completed full observation or infer a
+pre-failure high-water step as retained progress.
+
+New events explicitly identify externally_anchored_observation_window and state
+that goal_steps is not a learning target. Historical step-based collectors must
+not silently accept these as legacy 0-step completed runs.
+
+Tests: parser rejects mixed step/time intent; all-rank current-UID anchor; stale,
+missing and future evidence; atomic non-overwriting deadline; absolute time across
+restart; common abort broadcast; timed zero-goal performs real update; original
+step-bounded trainer regression and original digest retained.
+
+Status: CPU preparation only. No timed workload image has been built/deployed or
+GPU-tested yet. The two skipped restore-audit dependency tests are not passes.
+Do not enable unattended paid execution until the model-image/runtime path,
+collector cutoff semantics, control-file sharing and cleanup watchdog are checked.
+
+Follow-up compatibility correction:
+With FLUIDCR_HOLD_ON_COMPLETE=1 the trainer now emits completion and RETURNS to
+the FluidCR launcher. The launcher, not the application, holds the container and
+publishes its successful-exit receipt for TrainingRuntime/TrainingRun. Legacy
+collectors without that setting keep the previous application hold behavior.
+This corrects a concrete completion-path mismatch found during source review.
+CPU tests cover both branches; deployed completion still needs verification.
+
+window_accounting.py accepts externally verified incarnation/Pod-UID-bound
+common-step observations. It excludes post-cutoff samples and uses the latest
+retained common step rather than the pre-failure high-water mark. If recovery is
+active or boundary evidence is missing/stale it returns INCOMPLETE. Failed Runs
+return ERROR_ONLY without throughput. Sampling precision is explicit; this
+module does not authenticate the collector or certify formal eligibility.

@@ -584,10 +584,10 @@ runner는 다른 활성 TrainingPolicy를 거부한다. webhook admission과 mem
 | F1200 | minIntervalSeconds=maxIntervalSeconds=1200초 |
 | D | 분석식 기반 60~3600초, 실제 관측값으로 결정 |
 
-근거는 [run.py](../evaluation/run.py)의 render,
-[checkpoint_suite.py](../evaluation/checkpoint_suite.py)의 configure/interrupt,
-[ResNet 설정](../evaluation/config.resnet50.example.json),
-[비교 가이드](checkpoint-resnet50-comparison-20261022.md)다.
+근거는 [run.py](../../../evaluation/run.py)의 render,
+[checkpoint_suite.py](../../../evaluation/checkpoint_suite.py)의 configure/interrupt,
+[ResNet 설정](../../../evaluation/config.resnet50.example.json),
+[비교 가이드](../evaluation/checkpoint-resnet50-comparison-20261022.md)다.
 기존 가이드/생성기의 22,000 step, 600·1800초 위험률, 1500초 FIS 기본값을 그대로 쓰지 않는다.
 지원되는 `--steps`와 JSON 편집으로 이번 값을 지정한다. 존재하지 않는 CLI 옵션은 추가하지 않는다.
 
