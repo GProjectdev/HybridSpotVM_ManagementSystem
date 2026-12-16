@@ -77,6 +77,9 @@ func (r *TransitionReconciler) Reconcile(ctx context.Context, q ctrl.Request) (c
 	if e := rs.Validate(); e != nil || rs.Mode != "Execute" {
 		return report("Invalid", "valid Execute Run required")
 	}
+	if rs.Suspend && str(run, "status", "transitionControl", "uid") == "" {
+		return report("Suspended", "execution paused; no transition handoff requested")
+	}
 	if str(run, "status", "transitionControl", "uid") != string(t.GetUID()) || t.GetUID() == "" || str(run, "status", "transitionControl", "name") != t.GetName() {
 		return report("AwaitingControlHandoff", "Run must persist the exact transition UID before execution")
 	}
